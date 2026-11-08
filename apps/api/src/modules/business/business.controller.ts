@@ -62,7 +62,7 @@ export const getAllApproved = asyncHandler(async (req: Request, res: Response): 
 
   let query = supabase
     .from('businesses')
-    .select('*')
+    .select('*, category:categories(*)')
     .eq('status', 'APPROVED')
     .order('created_at', { ascending: false });
 

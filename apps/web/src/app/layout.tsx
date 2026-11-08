@@ -3,17 +3,17 @@ import type { ReactNode } from 'react';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Plataforma Emprendimientos',
+  title: 'Catálogo de Emprendimientos Locales | Historias y Talento',
   description:
-    'A platform that connects entrepreneurs with attendees and marketplace intent.',
+    'Descubre las historias detrás del talento local. Conecta con marcas independientes y emprendedores.',
 };
 
 export default function RootLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="es" className="dark">
+      <body className="bg-canvas text-luminous tracking-[0.025em]">{children}</body>
     </html>
   );
 }

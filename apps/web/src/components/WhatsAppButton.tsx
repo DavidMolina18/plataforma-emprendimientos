@@ -1,0 +1,40 @@
+'use client';
+
+import { motion } from 'framer-motion';
+import { MessageCircle } from 'lucide-react';
+
+interface WhatsAppButtonProps {
+  whatsapp: string;
+  businessName: string;
+  className?: string;
+  label?: string;
+}
+
+export function WhatsAppButton({
+  whatsapp,
+  businessName,
+  className = '',
+  label = 'Contactar por WhatsApp',
+}: WhatsAppButtonProps) {
+  // Clean phone number: remove '+' and non-digits for wa.me link
+  const cleanNumber = whatsapp.replace(/[^\d]/g, '');
+  const message = encodeURIComponent(
+    `¡Hola! Vi su emprendimiento "${businessName}" en la plataforma y me gustaría conocer más información.`
+  );
+  const whatsappUrl = `https://wa.me/${cleanNumber}?text=${message}`;
+
+  return (
+    <motion.a
+      href={whatsappUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      whileHover={{ scale: 1.02 }}
+      whileTap={{ scale: 0.96 }}
+      className={`inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-full bg-electricCyan text-deepInk font-bold text-base shadow-lg shadow-electricCyan/20 hover:shadow-electricCyan/35 transition-all duration-300 cursor-pointer ${className}`}
+    >
+      <MessageCircle className="w-5 h-5 fill-current" />
+      <span>{label}</span>
+    </motion.a>
+  );
+}
+
