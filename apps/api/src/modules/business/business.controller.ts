@@ -13,6 +13,24 @@ type BusinessStatus = Database['public']['Enums']['business_status'];
 const MAX_SLUG_PROBES = 50;
 const MAX_INSERT_RETRIES = 5;
 
+/** Private moderation listing; the route authenticates before validating status. */
+export const getByStatus = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  if (!req.user) throw ApiError.unauthorized('Authentication required');
+  if (req.user.role !== 'ADMIN') throw ApiError.forbidden('Administrator access required');
+
+  const { status } = req.query as { status: BusinessStatus };
+  const { data, error } = await getSupabaseDbAdmin()
+    .from('businesses')
+    .select('*, category:categories(*), owner:profiles!businesses_owner_id_fkey(name,email)')
+    .eq('status', status)
+    .order('created_at', { ascending: false });
+
+  if (error) throw ApiError.internal(error.message);
+  res.set('Cache-Control', 'private, no-store');
+  res.vary('Authorization');
+  res.status(200).json({ success: true, data: data ?? [] });
+});
+
 /**
  * Check whether a slug is already taken by any business (approved or not).
  */
@@ -127,6 +145,62 @@ export const getBySlug = asyncHandler(async (req: Request, res: Response): Promi
     success: true,
     data: { ...business, views_count: (business.views_count ?? 0) + 1 },
   });
+});
+
+/**
+ * GET /api/v1/businesses/me
+ *
+ * Authenticated retrieval of the business owned by `req.user`.
+ */
+export const getMyBusiness = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const user = req.user;
+  if (!user) throw ApiError.unauthorized('Authentication required');
+
+  const supabase = getSupabaseDbAdmin();
+  const { data: business, error } = await supabase
+    .from('businesses')
+    .select('*, category:categories(*)')
+    .eq('owner_id', user.id)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw ApiError.internal(error.message);
+
+  res.status(200).json({ success: true, data: business ?? null });
+});
+
+/**
+ * PATCH /api/v1/businesses/me
+ *
+ * Authenticated update of the business owned by `req.user`.
+ */
+export const updateMyBusiness = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const user = req.user;
+  if (!user) throw ApiError.unauthorized('Authentication required');
+
+  const supabase = getSupabaseDbAdmin();
+  const { name, tagline, story, whatsapp, address } = req.body;
+
+  const updatePayload: Database['public']['Tables']['businesses']['Update'] = {
+    updated_at: new Date().toISOString(),
+  };
+  if (name) updatePayload.name = name;
+  if (tagline !== undefined) updatePayload.tagline = tagline;
+  if (story) updatePayload.story = story;
+  if (whatsapp) updatePayload.whatsapp = whatsapp;
+  if (address !== undefined) updatePayload.address = address;
+
+  const { data: updated, error } = await supabase
+    .from('businesses')
+    .update(updatePayload)
+    .eq('owner_id', user.id)
+    .select('*, category:categories(*)')
+    .maybeSingle();
+
+  if (error) throw ApiError.internal(error.message);
+
+  res.status(200).json({ success: true, data: updated });
 });
 
 /**

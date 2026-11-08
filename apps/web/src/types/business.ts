@@ -31,3 +31,13 @@ export interface ApiResponse<T> {
   message?: string;
 }
 
+export type BusinessStatus = NonNullable<Business['status']>;
+export type ModerationDecision = Exclude<BusinessStatus, 'PENDING'>;
+
+/** Private contract: never use this type for public listing responses. */
+export interface AdminBusiness extends Business {
+  owner_id: string;
+  owner: { name: string; email: string } | null;
+  latitude?: number | null;
+  longitude?: number | null;
+}

@@ -1,4 +1,6 @@
 import type { ApiResponse, Business, Category } from '../types/business';
+import type { AdminBusiness, BusinessStatus, ModerationDecision } from '../types/business';
+import { z } from 'zod';
 
 const RAW_API_URL =
   process.env.INTERNAL_API_URL ||
@@ -9,6 +11,52 @@ const RAW_API_URL =
 export const API_BASE = RAW_API_URL.replace(/\/+$/, '').endsWith('/api/v1')
   ? RAW_API_URL.replace(/\/+$/, '')
   : `${RAW_API_URL.replace(/\/+$/, '')}/api/v1`;
+
+const moderationBusinessSchema = z.object({
+  id: z.string(), name: z.string(), slug: z.string(), tagline: z.string(),
+  story: z.string(), whatsapp: z.string(), category_id: z.string(),
+  logo_image: z.string().nullable(), cover_image: z.string().nullable(),
+  views_count: z.number().nullable(),
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).nullable(),
+  address: z.string().nullable().optional(), instagram_url: z.string().nullable().optional(),
+  created_at: z.string().nullable(), updated_at: z.string().nullable(),
+  latitude: z.number().nullable().optional(), longitude: z.number().nullable().optional(),
+  owner_id: z.string(),
+  category: z.object({ id: z.string(), name: z.string(), slug: z.string() }).nullable().optional(),
+});
+const adminBusinessSchema = moderationBusinessSchema.extend({
+  owner: z.object({ name: z.string(), email: z.string() }).nullable(),
+});
+
+async function moderationRequest<T>(
+  path: string, token: string, schema: z.ZodType<T>, init: RequestInit,
+): Promise<T> {
+  if (!token) throw new Error('La sesión no está disponible. Inicia sesión de nuevo.');
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    cache: 'no-store',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+  });
+  const envelope: unknown = await response.json().catch(() => null);
+  const parsed = z.object({ success: z.boolean(), error: z.string().optional(), message: z.string().optional(), data: z.unknown().optional() }).safeParse(envelope);
+  if (!response.ok || !parsed.success || !parsed.data.success) {
+    const message = parsed.success ? parsed.data.error || parsed.data.message : undefined;
+    throw new Error(message || `No fue posible completar la solicitud (${response.status}).`);
+  }
+  const data = schema.safeParse(parsed.data.data);
+  if (!data.success) throw new Error('El servidor devolvió datos de moderación no válidos.');
+  return data.data;
+}
+
+export function fetchAdminBusinesses(status: BusinessStatus, token: string, signal?: AbortSignal): Promise<AdminBusiness[]> {
+  return moderationRequest(`/businesses?status=${encodeURIComponent(status)}`, token, z.array(adminBusinessSchema), { signal });
+}
+
+export function updateBusinessStatus(id: string, status: ModerationDecision, token: string, signal?: AbortSignal): Promise<Omit<AdminBusiness, 'owner'>> {
+  return moderationRequest(`/businesses/${encodeURIComponent(id)}/status`, token, moderationBusinessSchema, {
+    method: 'PATCH', body: JSON.stringify({ status }), signal,
+  });
+}
 
 export async function fetchApprovedBusinesses(categoryId?: string): Promise<Business[]> {
   try {
@@ -54,6 +102,29 @@ export async function fetchBusinessBySlug(slug: string): Promise<Business | null
     return json.data ?? null;
   } catch (error) {
     console.error(`Error in fetchBusinessBySlug(${slug}):`, error);
+    return null;
+  }
+}
+
+export async function fetchMyBusiness(token: string): Promise<Business | null> {
+  try {
+    const response = await fetch(`${API_BASE}/businesses/me`, {
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      cache: 'no-store',
+    });
+
+    if (!response.ok) {
+      if (response.status === 404) return null;
+      throw new Error(`Failed to fetch my business: ${response.status}`);
+    }
+
+    const json = (await response.json()) as ApiResponse<Business | null>;
+    return json.data ?? null;
+  } catch (error) {
+    console.error('Error in fetchMyBusiness:', error);
     return null;
   }
 }
@@ -158,6 +229,42 @@ export async function createBusiness(
     };
   } catch (error) {
     console.error('Error creating business:', error);
+    return {
+      success: false,
+      error: 'Error de conexión con el servidor.',
+    };
+  }
+}
+
+export async function updateMyBusiness(
+  payload: Partial<CreateBusinessPayload>,
+  token: string
+): Promise<{ success: boolean; data?: Business; error?: string }> {
+  try {
+    const response = await fetch(`${API_BASE}/businesses/me`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const json = await response.json();
+    if (!response.ok || !json.success) {
+      return {
+        success: false,
+        error: json.message || 'No fue posible actualizar el emprendimiento.',
+      };
+    }
+
+    return {
+      success: true,
+      data: json.data,
+    };
+  } catch (error) {
+    console.error('Error updating business:', error);
     return {
       success: false,
       error: 'Error de conexión con el servidor.',

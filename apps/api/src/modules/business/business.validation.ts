@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+/** Explicit status queries are reserved for authenticated administrators. */
+export const adminBusinessesQuerySchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
+});
+
 /**
  * GET /api/v1/businesses query params. Empty string is normalized away so
  * `?categoryId=` behaves the same as omitting the parameter.
