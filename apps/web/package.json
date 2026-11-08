@@ -9,12 +9,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@hookform/resolvers": "^7.0.3",
     "@plataforma/shared": "workspace:*",
     "framer-motion": "^14.10.1",
     "lucide-react": "^1.70.0",
     "next": "^15.5.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-hook-form": "^7.91.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {

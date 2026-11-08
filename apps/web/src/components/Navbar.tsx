@@ -176,7 +176,7 @@ export function Navbar() {
                           <span>Panel de control</span>
                         </Link>
                         <Link
-                          href="/dashboard/nuevo-negocio"
+                          href="/emprendimientos/nuevo"
                           onClick={() => setProfileDropdownOpen(false)}
                           className="flex items-center gap-2.5 px-4 py-2 text-sm text-mist hover:text-luminous hover:bg-slateVeil/40 transition-colors"
                         >
@@ -213,7 +213,7 @@ export function Navbar() {
                   Iniciar sesión
                 </Link>
                 <Link
-                  href="/registro"
+                  href="/emprendimientos/nuevo"
                   className="bg-electricCyan text-deepInk font-bold rounded-lg px-4 py-2 text-sm transition-transform duration-200 hover:scale-105 active:scale-95 shadow-md shadow-electricCyan/20 outline-none focus-visible:ring-2 focus-visible:ring-electricCyan"
                 >
                   + Registrar Negocio
@@ -309,7 +309,7 @@ export function Navbar() {
                     Iniciar sesión
                   </Link>
                   <Link
-                    href="/registro"
+                    href="/emprendimientos/nuevo"
                     className="w-full text-center py-2.5 px-4 rounded-lg bg-electricCyan text-deepInk text-sm font-bold shadow-md shadow-electricCyan/20 active:scale-95 transition-transform"
                   >
                     + Registrar Negocio

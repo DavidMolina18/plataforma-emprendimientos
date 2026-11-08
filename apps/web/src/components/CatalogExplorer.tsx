@@ -3,6 +3,7 @@
 import { useState, useMemo, useTransition } from 'react';
 import { Search } from 'lucide-react';
 import type { Business, Category } from '../types/business';
+import { API_BASE } from '../lib/api';
 import { CategoryFilter } from './CategoryFilter';
 import { BusinessGrid } from './BusinessGrid';
 
@@ -38,8 +39,7 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
     setIsLoadingCategory(true);
     startTransition(async () => {
       try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
-        const url = new URL(`${apiUrl}/api/v1/businesses`);
+        const url = new URL(`${API_BASE}/businesses`);
         if (categoryId) {
           url.searchParams.set('categoryId', categoryId);
         }

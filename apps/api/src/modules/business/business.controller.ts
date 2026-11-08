@@ -145,6 +145,9 @@ export const create = asyncHandler(async (req: Request, res: Response): Promise<
     story: string;
     whatsapp: string;
     categoryId: string;
+    logoUrl?: string | null;
+    coverUrl?: string | null;
+    address?: string | null;
   };
 
   const { base, slug: initialSlug } = await resolveUniqueSlug(input.name);
@@ -160,6 +163,9 @@ export const create = asyncHandler(async (req: Request, res: Response): Promise<
         story: input.story,
         whatsapp: input.whatsapp,
         category_id: input.categoryId,
+        logo_image: input.logoUrl ?? null,
+        cover_image: input.coverUrl ?? null,
+        address: input.address ?? null,
         owner_id: user.id,
         slug,
         status: 'PENDING' as BusinessStatus,

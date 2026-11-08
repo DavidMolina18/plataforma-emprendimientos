@@ -8,4 +8,7 @@ export const createBusinessSchema = z.object({
     .string()
     .regex(/^\+[1-9]\d{7,14}$/, "WhatsApp number must be in E.164 format, e.g. '+14155552671'"),
   categoryId: z.string().uuid(),
+  logoUrl: z.string().url().optional().nullable(),
+  coverUrl: z.string().url().optional().nullable(),
+  address: z.string().max(255).optional().nullable(),
 });

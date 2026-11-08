@@ -9,9 +9,9 @@ import {
   type ReactNode,
 } from 'react';
 import type { AuthContextType, UserProfile } from '../types/auth';
+import { API_BASE } from '../lib/api';
 
 const TOKEN_KEY = 'plataforma_token';
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -32,7 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         setToken(storedToken);
 
-        const response = await fetch(`${API_BASE}/api/v1/auth/me`, {
+        const response = await fetch(`${API_BASE}/auth/me`, {
           headers: {
             Authorization: `Bearer ${storedToken}`,
             Accept: 'application/json',
@@ -67,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
       try {
         setIsLoading(true);
-        const response = await fetch(`${API_BASE}/api/v1/auth/login`, {
+        const response = await fetch(`${API_BASE}/auth/login`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -114,7 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ): Promise<{ success: boolean; error?: string }> => {
       try {
         setIsLoading(true);
-        const response = await fetch(`${API_BASE}/api/v1/auth/register`, {
+        const response = await fetch(`${API_BASE}/auth/register`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

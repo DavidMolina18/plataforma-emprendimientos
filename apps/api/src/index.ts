@@ -1,8 +1,11 @@
 import cors from 'cors';
 import express from 'express';
 import { env } from './config/env';
+import { getSupabaseDbAdmin } from './config/supabase';
 import { errorMiddleware } from './middlewares/error.middleware';
 import { adminRouter, authRouter, businessRouter } from './modules';
+import { asyncHandler } from './utils/async-handler';
+import { ApiError } from './utils/api-error';
 
 const app = express();
 
@@ -16,6 +19,18 @@ app.get('/health', (_req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+app.get(
+  '/api/v1/categories',
+  asyncHandler(async (_req, res) => {
+    const { data, error } = await getSupabaseDbAdmin()
+      .from('categories')
+      .select('*')
+      .order('name', { ascending: true });
+    if (error) throw ApiError.internal(error.message);
+    res.status(200).json({ success: true, data: data ?? [] });
+  })
+);
 
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/businesses', businessRouter);
