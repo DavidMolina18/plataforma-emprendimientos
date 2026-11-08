@@ -59,8 +59,8 @@ export default async function BusinessProfilePage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen bg-canvas text-luminous pb-32 relative">
-      {/* Top Navigation */}
-      <header className="sticky top-0 z-40 bg-canvas/80 backdrop-blur-md border-b border-carbon/80 px-4 sm:px-8 py-3.5 flex items-center justify-between">
+      {/* Breadcrumb Navigation */}
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-3 flex items-center justify-between">
         <Link
           href="/"
           className="inline-flex items-center gap-2 text-mist hover:text-electricCyan text-sm font-medium transition-colors"
@@ -69,7 +69,7 @@ export default async function BusinessProfilePage({ params }: PageProps) {
           <span>Volver al catálogo</span>
         </Link>
 
-        {/* Desktop CTA in header */}
+        {/* Desktop CTA */}
         <div className="hidden sm:block">
           <WhatsAppButton
             whatsapp={business.whatsapp}
@@ -78,7 +78,7 @@ export default async function BusinessProfilePage({ params }: PageProps) {
             className="py-2 px-5 text-sm"
           />
         </div>
-      </header>
+      </div>
 
       {/* Main Container */}
       <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
