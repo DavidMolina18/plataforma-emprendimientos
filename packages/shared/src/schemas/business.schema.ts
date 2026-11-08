@@ -1,0 +1,11 @@
+import { z } from 'zod';
+
+export const createBusinessSchema = z.object({
+  name: z.string().min(2).max(120),
+  tagline: z.string().min(2).max(160).optional(),
+  story: z.string().min(10).max(2000),
+  whatsapp: z
+    .string()
+    .regex(/^\+[1-9]\d{7,14}$/, "WhatsApp number must be in E.164 format, e.g. '+14155552671'"),
+  categoryId: z.string().uuid(),
+});

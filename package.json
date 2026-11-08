@@ -1,0 +1,20 @@
+{
+  "name": "plataforma-emprendimientos",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @plataforma/shared build && pnpm -r --parallel run dev",
+    "dev:api": "pnpm --filter @plataforma/api dev",
+    "dev:web": "pnpm --filter @plataforma/web dev",
+    "build": "pnpm -r run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "pnpm -r --if-present run lint"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}

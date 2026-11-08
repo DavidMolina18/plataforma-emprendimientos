@@ -1,0 +1,8 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# esbuild (dependency of tsx) needs its postinstall script to set up binaries.
+allowBuilds:
+  esbuild: true
+
