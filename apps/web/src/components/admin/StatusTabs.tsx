@@ -1,6 +1,7 @@
 'use client';
 
 import { motion, useReducedMotion } from 'framer-motion';
+import React from 'react';
 import type { BusinessStatus } from '../../types/business';
 import { statusLabels } from './moderation';
 
@@ -19,7 +20,7 @@ export function StatusTabs({ status, onChange }: { status: BusinessStatus; onCha
           (event.currentTarget.parentElement?.children[next] as HTMLButtonElement)?.focus();
         }
       }} className="relative flex-1 rounded-xl px-2 py-3 text-sm font-semibold text-luminous focus-visible:outline focus-visible:outline-2 focus-visible:outline-electricCyan sm:text-base">
-      {value === status && <motion.span layoutId="admin-tab" transition={{ duration: reduced ? 0 : 0.2 }} className="absolute inset-0 rounded-xl border border-electricCyan/50 bg-electricCyan/10" />}
+      {value === status && <motion.div aria-hidden="true" layoutId="activeAdminTab" transition={{ duration: reduced ? 0 : 0.2 }} className="absolute inset-0 rounded-xl border border-electricCyan/50 bg-electricCyan/10" />}
       <span className="relative">{statusLabels[value]}</span>
     </button>)}
   </div>;

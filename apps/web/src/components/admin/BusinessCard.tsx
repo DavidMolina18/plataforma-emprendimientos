@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import type { AdminBusiness, ModerationDecision } from '../../types/business';
 import { displayDate, displayModality, safeImageUrl, statusLabels } from './moderation';
 
@@ -17,8 +17,8 @@ export function DecisionButtons({ business, pending, onDecision }: {
   business: AdminBusiness; pending: boolean; onDecision: (decision: ModerationDecision) => void;
 }) {
   return <div className="flex flex-wrap gap-2">
-    {business.status !== 'APPROVED' && <button className={`${adminButton} bg-electricCyan text-canvas hover:bg-cyan-200`} disabled={pending} onClick={() => onDecision('APPROVED')}>Aprobar</button>}
-    {business.status !== 'REJECTED' && <button className={`${adminButton} border border-red-400/60 text-red-200 hover:bg-red-950`} disabled={pending} onClick={() => onDecision('REJECTED')}>Rechazar</button>}
+    {business.status !== 'APPROVED' && <button className={`${adminButton} bg-electricCyan text-deepInk font-bold hover:bg-cyan-200`} disabled={pending} onClick={() => onDecision('APPROVED')}>Aprobar</button>}
+    {business.status !== 'REJECTED' && <button className={`${adminButton} border border-red-500/50 text-red-400 hover:bg-red-500/10`} disabled={pending} onClick={() => onDecision('REJECTED')}>Rechazar</button>}
     {pending && <span role="status" className="self-center text-sm text-mist">Guardando…</span>}
   </div>;
 }
@@ -26,14 +26,14 @@ export function DecisionButtons({ business, pending, onDecision }: {
 export function BusinessCard({ business, pending, onDetails, onDecision }: {
   business: AdminBusiness; pending: boolean; onDetails: () => void; onDecision: (decision: ModerationDecision) => void;
 }) {
-  return <article className="overflow-hidden rounded-2xl border border-white/10 bg-carbon shadow-lg">
-    <BusinessImage src={business.cover_image} alt={`Portada de ${business.name}`} className="h-36 w-full" />
+  return <article className="overflow-hidden rounded-2xl border border-slateVeil/40 bg-carbon shadow-lg">
+    <BusinessImage src={business.cover_image} alt={`Portada de ${business.name}`} className="aspect-video w-full" />
     <div className="space-y-4 p-5">
       <div className="flex items-start gap-3">
         <BusinessImage src={business.logo_image} alt={`Logo de ${business.name}`} className="h-14 w-14 shrink-0 rounded-xl" />
         <div className="min-w-0"><h2 className="break-words text-xl font-semibold text-luminous">{business.name}</h2><p className="break-words text-sm text-mist">{business.tagline || 'Sin descripción breve'}</p></div>
       </div>
-      <p className="text-sm text-electricCyan">{business.category?.name || 'Categoría no disponible'}</p>
+      <p className="text-sm text-tealPulse">{business.category?.name || 'Categoría no disponible'}</p>
       <p className="inline-block rounded-full bg-slateVeil px-3 py-1 text-xs text-luminous">{business.status ? statusLabels[business.status] : 'Estado no disponible'}</p>
       <dl className="space-y-2 break-words text-sm text-mist">
         <div><dt className="font-medium text-luminous">Propietario</dt><dd>{business.owner?.name || `ID: ${business.owner_id}`}</dd><dd>{business.owner?.email || 'Correo no disponible'}</dd></div>

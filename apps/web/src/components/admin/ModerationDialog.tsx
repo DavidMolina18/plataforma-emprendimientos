@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import type { AdminBusiness, ModerationDecision } from '../../types/business';
 import { adminButton, BusinessImage, DecisionButtons } from './BusinessCard';
 import { displayDate, displayModality, safeImageUrl, statusLabels } from './moderation';
@@ -13,6 +14,8 @@ export function ModerationDialog({ business, mode, pending, error, onClose, onDe
   const closeButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const descriptionId = useId();
+  const [closing, setClosing] = useState(false);
+  const reduced = useReducedMotion();
   useEffect(() => {
     const element = dialog.current;
     const opener = document.activeElement;
@@ -28,18 +31,22 @@ export function ModerationDialog({ business, mode, pending, error, onClose, onDe
 
   const instagram = safeImageUrl(business.instagram_url ?? null);
   const whatsapp = business.whatsapp.replace(/\D/g, '');
-  return <dialog ref={dialog} aria-labelledby={titleId} aria-describedby={mode === 'reject' ? descriptionId : undefined}
-    onCancel={(event) => { event.preventDefault(); if (!pending) onClose(); }}
-    className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-white/20 bg-carbon p-6 text-luminous shadow-2xl backdrop:bg-canvas/90">
+  return <motion.dialog ref={dialog} aria-labelledby={titleId} aria-describedby={mode === 'reject' ? descriptionId : undefined}
+    initial={reduced ? false : { opacity: 0, y: 28, scale: 0.96 }}
+    animate={closing ? { opacity: 0, y: reduced ? 0 : 16, scale: reduced ? 1 : 0.98 } : { opacity: 1, y: 0, scale: 1 }}
+    transition={{ duration: reduced ? 0 : 0.24, ease: 'easeOut' }}
+    onAnimationComplete={() => { if (closing) onClose(); }}
+    onCancel={(event) => { event.preventDefault(); if (!pending) setClosing(true); }}
+    className="m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-slateVeil/40 bg-carbon p-6 text-luminous shadow-2xl backdrop:bg-canvas/90">
     <div className="mb-5 flex items-start justify-between gap-4">
       <h2 id={titleId} className="break-words text-2xl font-semibold">{mode === 'reject' ? 'Confirmar rechazo' : business.name}</h2>
-      <button ref={closeButton} type="button" disabled={pending} onClick={onClose} className={`${adminButton} bg-slateVeil`}>Cerrar</button>
+      <button ref={closeButton} type="button" disabled={pending || closing} onClick={() => setClosing(true)} className={`${adminButton} bg-slateVeil`}>Cerrar</button>
     </div>
     {mode === 'reject' ? <>
       <p id={descriptionId} className="mb-6 text-amber-200">¿Deseas rechazar el emprendimiento «{business.name}»? Dejará de estar visible en el catálogo público.</p>
       <div className="flex flex-wrap gap-3">
-        <button disabled={pending} onClick={onCancelReject} className={`${adminButton} bg-slateVeil`}>Cancelar</button>
-        <button disabled={pending} onClick={() => onDecision('REJECTED')} className={`${adminButton} bg-red-700 text-white hover:bg-red-600`}>{pending ? 'Guardando…' : 'Confirmar rechazo'}</button>
+        <button disabled={pending || closing} onClick={onCancelReject} className={`${adminButton} bg-slateVeil`}>Cancelar</button>
+        <button disabled={pending || closing} onClick={() => onDecision('REJECTED')} className={`${adminButton} border border-red-500/50 text-red-400 hover:bg-red-500/10`}>{pending ? 'Guardando…' : 'Confirmar rechazo'}</button>
       </div>
     </> : <div className="space-y-6">
       <BusinessImage src={business.cover_image} alt={`Portada de ${business.name}`} className="max-h-72 w-full rounded-xl" />
@@ -62,8 +69,8 @@ export function ModerationDialog({ business, mode, pending, error, onClose, onDe
         {whatsapp && <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer">Abrir WhatsApp (nueva pestaña)</a>}
         {instagram && <a href={instagram} target="_blank" rel="noopener noreferrer">Ver enlace social (nueva pestaña)</a>}
       </div>
-      <DecisionButtons business={business} pending={pending} onDecision={onDecision} />
+      <DecisionButtons business={business} pending={pending || closing} onDecision={onDecision} />
     </div>}
     {error && <p role="alert" className="mt-4 text-red-200">{error}</p>}
-  </dialog>;
+  </motion.dialog>;
 }

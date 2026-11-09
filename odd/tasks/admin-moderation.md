@@ -1,6 +1,6 @@
 # Admin moderation
 
-Status: implemented; required checks pass; browser/live-service verification remains open. Stable tasks: T1–T3. Mirror: project `plataforma-emprendimientos`, topic `odd/admin-moderation/tasks`, observation #27.
+Status: frontend completion implemented; T6 required checks pass; browser/live-service verification remains open. Previous T1–T3 evidence retained as historical context. Stable tasks: T1–T6. Mirror: project `plataforma-emprendimientos`, topic `odd/admin-moderation/tasks`, observation #27.
 
 ## Objective and corrected contract
 
@@ -17,7 +17,9 @@ Authorized implementation: business controller/routes/validation and adjacent lo
 
 Preserve pre-existing dirty controller/routes, web API helpers, `app/dashboard/page.tsx`, untracked `components/EditBusinessModal.tsx`, and `.atl/`. Initial relevant diffs were captured before implementation: controller owner GET/PATCH, routes `/me`, and web owner fetch/update helpers are baseline, not moderation changes. No resets, unrelated edits, commits, pushes, remote calls, service-role harness, or SDD initialization. Parent handles candidate-bound native review after final bytes.
 
-Private reads use category plus `owner:profiles!businesses_owner_id_fkey(name,email)` only, nullable owner, private/no-store responses. UI uses canvas/carbon/slateVeil/electricCyan and red/amber rejection. Neutral Spanish UI; English technical artifacts. Support reduced motion, keyboard dialogs, loading/error/empty states, per-ID mutation locks, stale-request/auth/tab protection, immediate successful removal, and accessible notifications.
+Private reads use category plus `owner:profiles!businesses_owner_id_fkey(name,email)` only, nullable owner, private/no-store responses. UI uses canvas/carbon/slateVeil/electricCyan and red/amber rejection. Neutral Spanish UI; English technical artifacts. Support reduced motion, keyboard dialogs, loading/error/empty states, per-ID mutation locks, stale-request/auth/tab protection, and accessible notifications. The newer requirement supersedes removal only after success: remove optimistically BEFORE PATCH settles; on failure restore original ordering in the correct session/status without undoing concurrent successes.
+
+Current completion scope: frontend admin page/components and focused adjacent tests only, plus this task document and full mirror. Existing API is sufficient and read-only for this completion. No auth/dashboard/schema/configuration/dependency/backend edits, installs, services, live-service harness, credentials, commits, remotes, delegation, SDD, or native review actions.
 
 ## Testing resolution
 
@@ -67,6 +69,50 @@ Rollback: remove only authored verification additions; use T1/T2 narrow rollback
 
 ## Progress and next step
 
+### T4 — Optimistic lifecycle, rollback, and functional tests
+
+- [x] Remove immediately before awaiting PATCH; retain ordered source rows for failure rollback.
+- [x] Protect duplicate IDs, concurrent decisions, stale reads, tab changes, and session disposal using the behavior seam actually used by the workspace.
+- [x] Test unresolved mutation, success, failure ordering, concurrent/duplicate decisions, stale reads/tabs, and disposal without browser tooling.
+
+T4 evidence: `pnpm.cmd --filter @plataforma/api exec tsx --test ../web/src/components/admin/moderation.test.ts`: 12/12 passed, exit 0. `pnpm.cmd --filter @plataforma/web exec tsc --noEmit --incremental false`: exit 0 after adding an explicit test variable type (initial focused check exposed TS7022/TS7023 in a self-referencing initializer). The actual workspace uses tested ModerationSession through useSyncExternalStore. Original source ordering plus hidden locked IDs provides rollback without snapshot replacement; destination reads wait for all locks. Runtime harness: N/A for the isolated lifecycle; mounted/browser and live API boundaries remain unexecuted, not passed.
+
+Rollback: revert only the completion's workspace lifecycle/helper/test changes; keep T1 and previous valid frontend behavior.
+
+### T5 — Presentation, access guard, and focused tests
+
+- [x] Denied state plus home link for every resolved unauthenticated/non-admin session; preserve loading guard and identity-keyed workspace.
+- [x] Sliding `motion.div` with `layoutId="activeAdminTab"`; aspect-video cards, teal category, requested action colors and borders, honest metadata.
+- [x] Native cinematic dialog, keyed AnimatePresence exits, reduced-motion-safe tab empty states; exact pending empty copy, no loading/error false empty.
+- [x] Temporary accessible success toast with timer cleanup; persistent clear errors; retain confirmation, keyboard controls, retry, story/contact, and focus behavior.
+- [x] Add focused feasible tests; explicitly distinguish static/server rendering evidence from mounted browser proof.
+
+T5 evidence: `pnpm.cmd --filter @plataforma/api exec tsx --tsconfig ../web/tsconfig.json --test ../web/src/components/admin/moderation.test.ts ../web/src/components/admin/presentation.test.tsx`: 19/19 passed, exit 0; `pnpm.cmd --filter @plataforma/web exec tsc --noEmit --incremental false`: exit 0. Initial JSX test execution required explicit React imports under tsx's classic JSX transform; no config/dependency changes. Context7 verified Motion presence/layout/reduced-motion/completion APIs and React immutable external-store snapshots/cleanup before edits. Render tests cover actual card/tab/dialog/loading markup, not mounted interactions. Guard combinations and five-second timer/cancellation are functional tests. Exiting rows are inert and hidden from accessibility; native dialog stays modal during its close animation. Runtime/browser harness not run; keyboard/focus, actual animations, mounted auth transitions, and visual quality remain unverified.
+
+Rollback: revert only completion presentation/guard/tests, independently of T4 and T1.
+
+### T6 — Final verification
+
+- [x] Run shared build, combined moderation tests, API typecheck, web nonincremental typecheck, web build, and diff check in that order, foreground from root using `pnpm.cmd`.
+- [x] Record full commands/results, task outcomes, full mirror readback, review-size advisory, and remaining browser/live-service gaps. Any required failure means partial.
+
+T6 receipt: foreground commands from repository root after final source normalization, in this exact order; all exit 0:
+
+| Command actually executed | Observed result |
+| --- | --- |
+| `pnpm.cmd --filter @plataforma/shared build` | `tsc -p tsconfig.json`, no diagnostics |
+| `pnpm.cmd --filter @plataforma/api exec tsx --tsconfig ../web/tsconfig.json --test src/modules/business/business.moderation.test.ts ../web/src/components/admin/moderation.test.ts ../web/src/components/admin/presentation.test.tsx` | 23 tests passed, 0 failed; local mocks/server rendering only |
+| `pnpm.cmd --filter @plataforma/api typecheck` | `tsc --noEmit`, no diagnostics |
+| `pnpm.cmd --filter @plataforma/web exec tsc --noEmit --incremental false` | No diagnostics |
+| `pnpm.cmd --filter @plataforma/web build` | Next.js 15.5.29 compiled in 9.9s; generated 10/10 pages; `/admin` 5.62 kB, first load 187 kB |
+| `git diff --check` | No whitespace errors; Windows LF/CRLF advisory warnings only |
+
+T4/T5/T6 complete for authorized local scope; no outstanding required check failures. Preliminary focused test/type errors and their fixes are disclosed in T4/T5 above. Full document mirror updated after each task; initial and final file/memory readbacks required. Only admin frontend modules/page, adjacent tests, and this document changed; backend/API helpers/auth/dashboard/schema/config/dependencies remain unchanged. New presentation.test.tsx is intentional. The completion exceeds the advisory 400-line budget including tests; cohesive rollback boundaries are T4 lifecycle and T5 presentation/guard. No test deletion, code-golf, commits, slicing, or native review actions.
+
+Remaining gaps: no browser/mounted UI harness, real auth/database, or live service execution. Native focus trap/restoration, keyboard tab navigation, reduced-motion rendering, animated exit inertness, and visual quality need browser verification. Tests execute the actual workspace lifecycle and rendered components, not mounted hooks. Supabase harness remains unauthorized and was not run. Parent owns candidate lifecycle after final bytes.
+
+Rollback: remove only completion verification records; never reset unrelated source.
+
 | Task | State | Evidence |
 | --- | --- | --- |
 | T1 | Implemented | `pnpm.cmd --filter @plataforma/api exec tsx --test src/modules/business/business.moderation.test.ts`: 4 passed, 0 failed, exit 0 |
@@ -77,7 +123,7 @@ T1 evidence: loopback Express server with replaced Supabase boundary (no env/sec
 
 T2 evidence: local mocked-fetch tests verified status URL/token/no-store/signal, PATCH body, preserved joins, error envelopes, malformed payload rejection, missing-token short circuit, abort propagation, unknown modality/date/safe-link fallback, and request revision invalidation. Native dialog interaction, per-ID locks in a mounted UI, and actual browser/auth transitions have not been executed; implementation presence is not a runtime pass.
 
-### Final check receipt
+### Previous T3 check receipt (historical)
 
 Commands ran in the repository root, foreground, in required order after the final source normalization. `pnpm.cmd` is the Windows executable equivalent used because `pnpm.ps1` is policy-blocked; policy was not modified.
 
