@@ -29,6 +29,7 @@ import { useAuth } from '../../context/AuthContext';
 import { fetchMyBusiness } from '../../lib/api';
 import { BusinessCard } from '../../components/BusinessCard';
 import { EditBusinessModal } from '../../components/EditBusinessModal';
+import { shouldRedirectToLogin } from '../../components/logout-navigation';
 
 const containerVariants: Variants = {
   hidden: { opacity: 0 },
@@ -51,7 +52,7 @@ const itemVariants: Variants = {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { user, token, isAuthenticated, isLoading } = useAuth();
+  const { user, token, isAuthenticated, isLoading, getLogoutPhase } = useAuth();
 
   const [business, setBusiness] = useState<Business | null>(null);
   const [loadingBusiness, setLoadingBusiness] = useState(true);
@@ -60,10 +61,10 @@ export default function DashboardPage() {
 
   // Authentication Guard
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
+    if (shouldRedirectToLogin(isLoading, isAuthenticated, getLogoutPhase())) {
       router.push('/login?redirectTo=/dashboard');
     }
-  }, [isLoading, isAuthenticated, router]);
+  }, [isLoading, isAuthenticated, getLogoutPhase, router]);
 
   // Load business owned by active user
   const loadBusiness = useCallback(async () => {

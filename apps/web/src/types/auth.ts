@@ -13,6 +13,7 @@ export interface AuthContextType {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   register: (name: string, email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  logout: () => void;
+  logout: () => Promise<void>;
+  getLogoutPhase: () => 'idle' | 'pending' | 'complete';
+  acknowledgeLogout: () => void;
 }
-

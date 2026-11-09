@@ -1,6 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { createBusinessSchema } from '@plataforma/shared';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -25,6 +28,7 @@ import { fetchCategories, uploadBusinessImages, createBusiness } from '../lib/ap
 import { ImageUploadZone } from './ImageUploadZone';
 
 type OperatingMode = 'PHYSICAL' | 'DIGITAL';
+const categorySchema = createBusinessSchema.pick({ categoryId: true });
 
 export function NewBusinessForm() {
   const router = useRouter();
@@ -33,7 +37,11 @@ export function NewBusinessForm() {
   // Form states
   const [name, setName] = useState('');
   const [tagline, setTagline] = useState('');
-  const [categoryId, setCategoryId] = useState('');
+  const { register, watch, handleSubmit, formState: { errors: categoryErrors } } = useForm({
+    defaultValues: { categoryId: '' },
+    resolver: zodResolver(categorySchema),
+  });
+  const categoryId = watch('categoryId');
   const [story, setStory] = useState('');
   const [operatingMode, setOperatingMode] = useState<OperatingMode>('PHYSICAL');
   const [address, setAddress] = useState('');
@@ -61,9 +69,6 @@ export function NewBusinessForm() {
       try {
         const list = await fetchCategories();
         setCategories(list);
-        if (list.length > 0) {
-          setCategoryId(list[0].id);
-        }
       } catch (err) {
         console.error('Failed to load categories:', err);
       } finally {
@@ -82,9 +87,6 @@ export function NewBusinessForm() {
     if (!story.trim() || story.length < 10) {
       errors.story = 'La historia debe contener al menos 10 caracteres.';
     }
-    if (!categoryId) {
-      errors.categoryId = 'Selecciona una categoría para tu emprendimiento.';
-    }
 
     // WhatsApp E.164 verification
     const cleanDigits = phone.replace(/[^\d]/g, '');
@@ -102,8 +104,7 @@ export function NewBusinessForm() {
     return Object.keys(errors).length === 0;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitBusiness = async ({ categoryId }: { categoryId: string }) => {
     setErrorMessage(null);
 
     if (!validate()) {
@@ -225,7 +226,10 @@ export function NewBusinessForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8 max-w-3xl mx-auto">
+    <form onSubmit={handleSubmit(submitBusiness, () => {
+      setErrorMessage(null);
+      validate();
+    })} className="space-y-8 max-w-3xl mx-auto">
       {errorMessage && (
         <motion.div
           initial={{ opacity: 0, y: -8 }}
@@ -296,19 +300,19 @@ export function NewBusinessForm() {
             <div className="relative">
               <FolderTree className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-mist/60 pointer-events-none" />
               <select
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
+                {...register('categoryId')}
                 disabled={loadingCategories}
-                className={`w-full pl-10 pr-4 py-3 rounded-xl bg-abyss border text-luminous text-sm focus:outline-none focus:ring-1 transition-all appearance-none cursor-pointer ${
-                  validationErrors.categoryId
+                className={`w-full pl-10 pr-4 py-3 rounded-xl bg-abyss border ${categorySchema.safeParse({ categoryId }).success ? 'text-luminous' : 'text-mist'} text-sm focus:outline-none focus:ring-1 transition-all appearance-none cursor-pointer ${
+                  categoryErrors.categoryId
                     ? 'border-red-500 focus:border-red-500 focus:ring-red-500'
                     : 'border-slateVeil focus:border-electricCyan focus:ring-electricCyan'
                 }`}
               >
+                <option value="" disabled hidden>Seleccione una categoría</option>
                 {loadingCategories ? (
-                  <option value="">Cargando categorías...</option>
+                  <option disabled>Cargando categorías...</option>
                 ) : categories.length === 0 ? (
-                  <option value="">No hay categorías disponibles</option>
+                  <option disabled>No hay categorías disponibles</option>
                 ) : (
                   categories.map((cat) => (
                     <option key={cat.id} value={cat.id} className="bg-carbon text-luminous">
@@ -318,8 +322,8 @@ export function NewBusinessForm() {
                 )}
               </select>
             </div>
-            {validationErrors.categoryId && (
-              <p className="text-xs text-red-400 mt-1">{validationErrors.categoryId}</p>
+            {categoryErrors.categoryId && (
+              <p className="text-xs text-red-400 mt-1">{categoryErrors.categoryId.message}</p>
             )}
           </div>
 
@@ -591,4 +595,3 @@ export function NewBusinessForm() {
     </form>
   );
 }
-

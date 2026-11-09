@@ -2,20 +2,23 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
+import { usePathname, useRouter } from 'next/navigation';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   Menu,
   X,
   Sparkles,
   LayoutDashboard,
-  LogOut,
   User,
   PlusCircle,
   Compass,
   Grid,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { AuthLoading } from './AuthLoading';
+import { LogoutButton } from './LogoutButton';
+import { performLogout } from './logout-navigation';
+import { AuthControlsTransition } from './AuthControlsTransition';
 
 const NAV_LINKS = [
   { href: '/', label: 'Explorar', icon: Compass },
@@ -24,7 +27,24 @@ const NAV_LINKS = [
 
 export function Navbar() {
   const pathname = usePathname();
-  const { user, isAuthenticated, logout, isLoading } = useAuth();
+  const router = useRouter();
+  const reducedMotion = useReducedMotion();
+  const { user, isAuthenticated, logout, isLoading, getLogoutPhase, acknowledgeLogout } = useAuth();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const logoutLock = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const handleLogout = () => performLogout({
+    logout, getLogoutPhase, acknowledgeLogout, lock: logoutLock,
+    isMounted: () => mounted.current,
+    setPending: setIsLoggingOut,
+    getPath: () => window.location.pathname,
+    replace: (path) => router.replace(path),
+  });
 
   const [hoveredPath, setHoveredPath] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -35,12 +55,14 @@ export function Navbar() {
   // Close dropdown on click outside or Escape
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
+      if (logoutLock.current) return;
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setProfileDropdownOpen(false);
       }
     }
 
     function handleKeyDown(event: KeyboardEvent) {
+      if (logoutLock.current) return;
       if (event.key === 'Escape') {
         setProfileDropdownOpen(false);
         setMobileMenuOpen(false);
@@ -55,10 +77,17 @@ export function Navbar() {
     };
   }, []);
 
-  // Close mobile menu on route change
+  // Acknowledge the logout handoff only after navigation commits.
   useEffect(() => {
+    if (logoutLock.current) return;
     setMobileMenuOpen(false);
-  }, [pathname]);
+    setProfileDropdownOpen(false);
+    acknowledgeLogout();
+  }, [pathname, acknowledgeLogout]);
+
+  useEffect(() => {
+    if (!isAuthenticated) setProfileDropdownOpen(false);
+  }, [isAuthenticated]);
 
   const initials = user?.name
     ? user.name
@@ -74,7 +103,7 @@ export function Navbar() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 sm:h-20">
           {/* Left: Branding */}
-          <div className="flex items-center gap-8">
+          <div className="flex items-center gap-3 lg:gap-8">
             <Link
               href="/"
               className="flex items-center gap-2.5 group outline-none focus-visible:ring-2 focus-visible:ring-electricCyan rounded-lg"
@@ -102,7 +131,7 @@ export function Navbar() {
                     key={link.href}
                     href={link.href}
                     onMouseEnter={() => setHoveredPath(link.href)}
-                    className={`relative px-4 py-2 text-sm font-medium transition-colors duration-200 outline-none focus-visible:ring-1 focus-visible:ring-electricCyan rounded-md ${
+                    className={`relative px-2 lg:px-4 py-2 text-sm font-medium transition-colors duration-200 outline-none focus-visible:ring-1 focus-visible:ring-electricCyan rounded-md ${
                       isActive ? 'text-luminous' : 'text-mist hover:text-luminous'
                     }`}
                   >
@@ -123,17 +152,20 @@ export function Navbar() {
           </div>
 
           {/* Right: Auth Action Buttons / Profile (Desktop) */}
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden md:flex h-12 w-[19rem] lg:w-[21rem] shrink-0 items-center justify-end">
+            <AnimatePresence mode="wait" initial={false}>
             {isLoading ? (
-              <div className="h-9 w-28 rounded-lg bg-slateVeil/40 animate-pulse" />
+              <motion.div key="auth-loading" className="w-full"><AuthLoading /></motion.div>
             ) : isAuthenticated && user ? (
               /* Authenticated Profile Dropdown */
-              <div className="relative" ref={dropdownRef}>
+              <AuthControlsTransition key="user-menu" className="min-w-0 max-w-full">
+              <div className="relative min-w-0 max-w-full" ref={dropdownRef}>
                 <button
                   type="button"
+                  disabled={isLoggingOut}
                   onClick={() => setProfileDropdownOpen((prev) => !prev)}
-                  className="flex items-center gap-2.5 p-1.5 pl-3 rounded-full bg-carbon/70 border border-slateVeil/80 hover:border-electricCyan/50 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-electricCyan"
-                  aria-expanded={profileDropdownOpen}
+                  className="flex max-w-full items-center gap-2.5 p-1.5 pl-3 rounded-full bg-carbon/70 border border-slateVeil/80 hover:border-electricCyan/50 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-electricCyan"
+                  aria-expanded={profileDropdownOpen || isLoggingOut}
                   aria-haspopup="true"
                 >
                   <span className="text-xs font-medium text-mist max-w-[120px] truncate">
@@ -146,12 +178,12 @@ export function Navbar() {
 
                 {/* Dropdown Menu */}
                 <AnimatePresence>
-                  {profileDropdownOpen && (
+                  {(profileDropdownOpen || isLoggingOut) && (
                     <motion.div
-                      initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                      initial={{ opacity: 0, y: reducedMotion ? 0 : 10, scale: reducedMotion ? 1 : 0.95 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                      transition={{ duration: 0.15, ease: 'easeOut' }}
+                      exit={{ opacity: 0, y: reducedMotion ? 0 : 10, scale: reducedMotion ? 1 : 0.95 }}
+                      transition={{ duration: reducedMotion ? 0 : 0.15, ease: 'easeOut' }}
                       className="absolute right-0 mt-2 w-56 rounded-xl bg-carbon border border-slateVeil/80 shadow-2xl py-2 z-50 backdrop-blur-xl"
                     >
                       {/* User Info Header */}
@@ -187,50 +219,43 @@ export function Navbar() {
 
                       {/* Logout Action */}
                       <div className="pt-1 border-t border-slateVeil/50">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProfileDropdownOpen(false);
-                            logout();
-                          }}
-                          className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors"
-                        >
-                          <LogOut className="w-4 h-4" />
-                          <span>Cerrar sesión</span>
-                        </button>
+                        <LogoutButton pending={isLoggingOut} onClick={handleLogout} />
                       </div>
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
+              </AuthControlsTransition>
             ) : (
               /* Unauthenticated State */
-              <div className="flex items-center gap-3">
+              <AuthControlsTransition key="public-buttons" className="flex w-full items-center justify-end gap-2 whitespace-nowrap">
                 <Link
                   href="/login"
-                  className="border border-slateVeil text-luminous hover:bg-carbon rounded-lg px-4 py-2 text-sm font-medium transition-colors duration-200 outline-none focus-visible:ring-2 focus-visible:ring-electricCyan"
+                  className="border border-slateVeil text-luminous hover:bg-carbon rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-200 outline-none focus-visible:ring-2 focus-visible:ring-electricCyan"
                 >
                   Iniciar sesión
                 </Link>
                 <Link
                   href="/emprendimientos/nuevo"
-                  className="bg-electricCyan text-deepInk font-bold rounded-lg px-4 py-2 text-sm transition-transform duration-200 hover:scale-105 active:scale-95 shadow-md shadow-electricCyan/20 outline-none focus-visible:ring-2 focus-visible:ring-electricCyan"
+                  className="bg-electricCyan text-deepInk font-bold rounded-lg px-3 py-2 text-sm transition-transform duration-200 hover:scale-105 active:scale-95 shadow-md shadow-electricCyan/20 outline-none focus-visible:ring-2 focus-visible:ring-electricCyan"
                 >
                   + Registrar Negocio
                 </Link>
-              </div>
+              </AuthControlsTransition>
             )}
+            </AnimatePresence>
           </div>
 
           {/* Mobile Hamburger Button */}
           <div className="flex items-center md:hidden">
             <button
               type="button"
+              disabled={isLoggingOut}
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              aria-label={mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
+              aria-label={mobileMenuOpen || isLoggingOut ? 'Cerrar menú' : 'Abrir menú'}
               className="p-2 rounded-lg bg-carbon border border-slateVeil text-mist hover:text-luminous transition-colors outline-none focus-visible:ring-2 focus-visible:ring-electricCyan"
             >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              {mobileMenuOpen || isLoggingOut ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
@@ -238,12 +263,12 @@ export function Navbar() {
 
       {/* Mobile Animated Dropdown Menu */}
       <AnimatePresence>
-        {mobileMenuOpen && (
+        {(mobileMenuOpen || isLoggingOut) && (
           <motion.div
-            initial={{ opacity: 0, y: -20 }}
+            initial={{ opacity: 0, y: reducedMotion ? 0 : -20 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
+            exit={{ opacity: 0, y: reducedMotion ? 0 : -20 }}
+            transition={{ duration: reducedMotion ? 0 : 0.2, ease: 'easeOut' }}
             className="md:hidden border-b border-slateVeil/60 bg-abyss/95 backdrop-blur-xl px-4 pt-3 pb-6 space-y-4"
           >
             {/* Mobile Nav Links */}
@@ -270,9 +295,13 @@ export function Navbar() {
             </nav>
 
             {/* Mobile Auth Actions */}
-            <div className="pt-3 border-t border-slateVeil/50 space-y-2.5">
-              {isAuthenticated && user ? (
-                <div className="space-y-3">
+            <div className="min-h-[11rem] pt-3 border-t border-slateVeil/50 space-y-2.5">
+              <div className="min-h-[11rem]">
+              <AnimatePresence mode="wait" initial={false}>
+              {isLoading ? (
+                <motion.div key="auth-loading"><AuthLoading mobile /></motion.div>
+              ) : isAuthenticated && user ? (
+                <AuthControlsTransition key="user-menu" className="space-y-3">
                   <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-carbon/50 border border-slateVeil/50">
                     <div className="w-9 h-9 rounded-full bg-slateVeil flex items-center justify-center text-xs font-bold text-tealPulse">
                       {initials}
@@ -291,17 +320,10 @@ export function Navbar() {
                     <span>Ir al panel de control</span>
                   </Link>
 
-                  <button
-                    type="button"
-                    onClick={logout}
-                    className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-lg bg-red-500/10 border border-red-500/20 text-sm font-medium text-red-400 hover:bg-red-500/20 transition-colors"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    <span>Cerrar sesión</span>
-                  </button>
-                </div>
+                  <LogoutButton mobile pending={isLoggingOut} onClick={handleLogout} />
+                </AuthControlsTransition>
               ) : (
-                <div className="flex flex-col gap-2.5 pt-1">
+                <AuthControlsTransition key="public-buttons" className="flex flex-col gap-2.5 pt-1">
                   <Link
                     href="/login"
                     className="w-full text-center py-2.5 px-4 rounded-lg border border-slateVeil text-sm font-medium text-luminous hover:bg-carbon transition-colors"
@@ -314,8 +336,10 @@ export function Navbar() {
                   >
                     + Registrar Negocio
                   </Link>
-                </div>
+                </AuthControlsTransition>
               )}
+              </AnimatePresence>
+              </div>
             </div>
           </motion.div>
         )}
@@ -323,4 +347,3 @@ export function Navbar() {
     </header>
   );
 }
-
