@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft, Eye, MapPin, Store } from 'lucide-react';
 import { fetchBusinessBySlug } from '../../../lib/api';
 import { WhatsAppButton } from '../../../components/WhatsAppButton';
+import { ProductGallery } from '../../../components/ProductGallery';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -72,6 +73,7 @@ export default async function BusinessProfilePage({ params }: PageProps) {
         {/* Desktop CTA */}
         <div className="hidden sm:block">
           <WhatsAppButton
+            businessId={business.id}
             whatsapp={business.whatsapp}
             businessName={business.name}
             label="Escribir por WhatsApp"
@@ -208,6 +210,7 @@ export default async function BusinessProfilePage({ params }: PageProps) {
               </p>
             </div>
             <WhatsAppButton
+              businessId={business.id}
               whatsapp={business.whatsapp}
               businessName={business.name}
               label="Contactar por WhatsApp"
@@ -215,6 +218,7 @@ export default async function BusinessProfilePage({ params }: PageProps) {
             />
           </div>
         </section>
+        <ProductGallery key={business.id} images={business.gallery} businessName={business.name} />
       </main>
 
       {/* Floating CTA bar on mobile screens */}
@@ -227,6 +231,7 @@ export default async function BusinessProfilePage({ params }: PageProps) {
           <p className="text-sm font-semibold text-luminous truncate">{business.name}</p>
         </div>
         <WhatsAppButton
+          businessId={business.id}
           whatsapp={business.whatsapp}
           businessName={business.name}
           label="WhatsApp"

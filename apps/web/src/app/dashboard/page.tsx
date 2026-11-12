@@ -1,12 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import {
-  Eye,
   Store,
   Truck,
   MessageCircle,
@@ -30,6 +29,7 @@ import { fetchMyBusiness } from '../../lib/api';
 import { BusinessCard } from '../../components/BusinessCard';
 import { EditBusinessModal } from '../../components/EditBusinessModal';
 import { shouldRedirectToLogin } from '../../components/logout-navigation';
+import { BusinessInsights } from '../../components/BusinessInsights';
 
 const containerVariants: Variants = {
   hidden: { opacity: 0 },
@@ -51,6 +51,12 @@ const itemVariants: Variants = {
 };
 
 export default function DashboardPage() {
+  const { user, token, isAuthenticated, isLoading } = useAuth();
+  // Remount synchronously on auth ownership changes, before effects run.
+  return <DashboardSession key={JSON.stringify([user?.id, token, isAuthenticated, isLoading])} />;
+}
+
+function DashboardSession() {
   const router = useRouter();
   const { user, token, isAuthenticated, isLoading, getLogoutPhase } = useAuth();
 
@@ -58,6 +64,9 @@ export default function DashboardPage() {
   const [loadingBusiness, setLoadingBusiness] = useState(true);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [businessError, setBusinessError] = useState(false);
+  const businessRequest = useRef(0);
+  const businessAbort = useRef<AbortController | null>(null);
 
   // Authentication Guard
   useEffect(() => {
@@ -69,23 +78,29 @@ export default function DashboardPage() {
   // Load business owned by active user
   const loadBusiness = useCallback(async () => {
     if (!token) return;
+    const version = ++businessRequest.current;
+    businessAbort.current?.abort();
+    const controller = new AbortController();
+    businessAbort.current = controller;
     try {
       setLoadingBusiness(true);
-      const data = await fetchMyBusiness(token);
-      setBusiness(data);
-    } catch (err) {
-      console.error('Failed to load my business:', err);
+      setBusinessError(false);
+      const data = await fetchMyBusiness(token, controller.signal);
+      if (version === businessRequest.current) setBusiness(data);
+    } catch {
+      if (version === businessRequest.current) setBusinessError(true);
     } finally {
-      setLoadingBusiness(false);
+      if (version === businessRequest.current) setLoadingBusiness(false);
     }
   }, [token]);
 
   useEffect(() => {
     if (token) {
-      loadBusiness();
+      void loadBusiness();
     } else if (!isLoading) {
       setLoadingBusiness(false);
     }
+    return () => { businessRequest.current += 1; businessAbort.current?.abort(); };
   }, [token, isLoading, loadBusiness]);
 
   const copyPublicUrl = () => {
@@ -112,6 +127,11 @@ export default function DashboardPage() {
   if (!isAuthenticated || !user) {
     return null;
   }
+
+  if (businessError) return <main className="min-h-screen bg-canvas p-8 text-luminous">
+    <p role="alert">No fue posible cargar tu emprendimiento. No se han reemplazado tus datos.</p>
+    <button type="button" onClick={() => void loadBusiness()} className="mt-4 text-electricCyan">Reintentar</button>
+  </main>;
 
   return (
     <main className="min-h-screen bg-canvas text-luminous py-10 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
@@ -290,28 +310,10 @@ export default function DashboardPage() {
               </div>
             </motion.section>
 
-            {/* Metrics Grid */}
-            <motion.section variants={itemVariants} className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {/* Card 1: Impacto & Visitas */}
-              <div className="rounded-2xl bg-carbon border border-slateVeil/40 p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">
-                <div className="flex items-center justify-between mb-4">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-mist">
-                    Impacto en Plataforma
-                  </span>
-                  <div className="w-9 h-9 rounded-xl bg-slateVeil/50 border border-slateVeil flex items-center justify-center text-tealPulse">
-                    <Eye className="w-4 h-4" />
-                  </div>
-                </div>
+            {token && <BusinessInsights key={JSON.stringify([business.id, token])} business={business} token={token} />}
 
-                <div className="space-y-1">
-                  <div className="text-4xl font-extrabold text-electricCyan tracking-tight">
-                    {business.views_count ?? 0}
-                  </div>
-                  <p className="text-xs text-mist font-medium">
-                    Vistas totales a tu historia
-                  </p>
-                </div>
-              </div>
+            {/* Existing sector and contact information */}
+            <motion.section variants={itemVariants} className="grid grid-cols-1 md:grid-cols-2 gap-6">
 
               {/* Card 2: Estado del Perfil & Modalidad */}
               <div className="rounded-2xl bg-carbon border border-slateVeil/40 p-6 shadow-xl relative overflow-hidden flex flex-col justify-between">

@@ -14,6 +14,66 @@ export type Database = {
   }
   public: {
     Tables: {
+      whatsapp_clicks: {
+        Row: {
+          id: string
+          business_id: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          business_id?: string
+          created_at?: string
+        }
+        Relationships: [{
+          foreignKeyName: "whatsapp_clicks_business_id_fkey"
+          columns: ["business_id"]
+          isOneToOne: false
+          referencedRelation: "businesses"
+          referencedColumns: ["id"]
+        }]
+      }
+      business_gallery: {
+        Row: {
+          id: string
+          business_id: string
+          image_url: string
+          caption: string | null
+          display_order: number
+          storage_path: string
+          deleted_at: string | null
+        }
+        Insert: {
+          id?: string
+          business_id: string
+          image_url: string
+          caption?: string | null
+          display_order: number
+          storage_path: string
+          deleted_at?: string | null
+        }
+        Update: {
+          id?: string
+          business_id?: string
+          image_url?: string
+          caption?: string | null
+          display_order?: number
+          storage_path?: string
+          deleted_at?: string | null
+        }
+        Relationships: [{
+          foreignKeyName: "business_gallery_business_id_fkey"
+          columns: ["business_id"]
+          isOneToOne: false
+          referencedRelation: "businesses"
+          referencedColumns: ["id"]
+        }]
+      }
       businesses: {
         Row: {
           address: string | null
@@ -23,6 +83,8 @@ export type Database = {
           id: string
           instagram_url: string | null
           latitude: number | null
+          location: unknown | null
+          delivery_zones: string[]
           logo_image: string | null
           longitude: number | null
           name: string
@@ -43,6 +105,8 @@ export type Database = {
           id?: string
           instagram_url?: string | null
           latitude?: number | null
+          location?: unknown | null
+          delivery_zones?: string[]
           logo_image?: string | null
           longitude?: number | null
           name: string
@@ -63,6 +127,8 @@ export type Database = {
           id?: string
           instagram_url?: string | null
           latitude?: number | null
+          location?: unknown | null
+          delivery_zones?: string[]
           logo_image?: string | null
           longitude?: number | null
           name?: string
@@ -178,7 +244,37 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      get_businesses_in_bounds: {
+        Args: {
+          min_lng: number
+          min_lat: number
+          max_lng: number
+          max_lat: number
+          p_category_id: string | null
+          p_search: string | null
+        }
+        // Only supplied coordinate fields are known; the deployed projection is unverified.
+        Returns: { lat: number; lng: number }[]
+      }
+      record_whatsapp_click: {
+        Args: { target_business: string }
+        Returns: boolean
+      }
+      public_business_gallery: {
+        Args: { target_business: string }
+        Returns: Json
+      }
+      add_business_gallery: {
+        Args: {
+          target_business: string
+          target_owner: string
+          image_id: string
+          target_url: string
+          target_path: string
+          target_caption: string | null
+        }
+        Returns: Json
+      }
     }
     Enums: {
       business_status: "PENDING" | "APPROVED" | "REJECTED"

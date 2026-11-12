@@ -1,16 +1,20 @@
 import { Router } from 'express';
-import { createBusinessSchema } from '@plataforma/shared';
+import { createBusinessSchema, updateBusinessSchema } from '@plataforma/shared';
 import { requireAuth } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/role.middleware';
 import { validate } from '../../middlewares/validate.middleware';
 import { uploadImages } from '../../middlewares/upload.middleware';
+import { analyticsNoStore, createClickLimiter, getBusinessAnalytics, recordWhatsappClick } from './business.analytics';
+import { deleteGallery, galleryImageParams, requireGalleryOwner, uploadGallery, uploadGalleryMultipart } from './business.gallery';
 import {
   create,
   getAllApproved,
   getByStatus,
   getBySlug,
   getMyBusiness,
+  getMap,
   updateMyBusiness,
+  updateById,
   updateStatus,
   uploadBusinessImages,
 } from './business.controller';
@@ -18,6 +22,7 @@ import {
   businessIdParamsSchema,
   adminBusinessesQuerySchema,
   listBusinessesQuerySchema,
+  mapBusinessesQuerySchema,
   updateBusinessStatusSchema,
 } from './business.validation';
 
@@ -43,7 +48,13 @@ businessRouter.get(
 );
 businessRouter.get('/', validate(listBusinessesQuerySchema, 'query'), getAllApproved);
 businessRouter.get('/me', requireAuth, getMyBusiness);
-businessRouter.patch('/me', requireAuth, updateMyBusiness);
+businessRouter.get('/me/analytics', analyticsNoStore, requireAuth, getBusinessAnalytics);
+businessRouter.patch('/me', requireAuth, validate(updateBusinessSchema), updateMyBusiness);
+businessRouter.patch('/:id', requireAuth, validate(businessIdParamsSchema, 'params'), validate(updateBusinessSchema), updateById);
+businessRouter.post('/:id/click-whatsapp', createClickLimiter(), validate(businessIdParamsSchema, 'params'), recordWhatsappClick);
+businessRouter.post('/:id/gallery', requireAuth, validate(businessIdParamsSchema, 'params'), requireGalleryOwner, uploadGalleryMultipart, uploadGallery);
+businessRouter.delete('/:id/gallery/:imageId', requireAuth, validate(galleryImageParams, 'params'), requireGalleryOwner, deleteGallery);
+businessRouter.get('/map', validate(mapBusinessesQuerySchema, 'query'), getMap);
 businessRouter.get('/:slug', getBySlug);
 businessRouter.post('/', requireAuth, validate(createBusinessSchema), create);
 // POST '/upload' is unambiguous: '/:slug' is GET-only, so a POST to

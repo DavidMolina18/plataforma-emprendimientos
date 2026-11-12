@@ -1,17 +1,46 @@
 import type { Request, Response } from 'express';
 import slugify from 'slugify';
-import type { Database, Tables } from '@plataforma/shared';
+import type { CreateBusinessInput, UpdateBusinessInput, Database, Tables } from '@plataforma/shared';
 import { getSupabaseDbAdmin } from '../../config/supabase';
 import { assertImageBuffers } from '../../middlewares/upload.middleware';
 import { uploadImageToSupabase, type ImageFolder } from '../../services/storage.service';
 import { ApiError } from '../../utils/api-error';
 import { asyncHandler } from '../../utils/async-handler';
+import { featureError } from './business.gallery';
+import type { MapBusinessesQuery } from './business.validation';
 
 type Business = Tables<'businesses'>;
 type BusinessStatus = Database['public']['Enums']['business_status'];
 
 const MAX_SLUG_PROBES = 50;
 const MAX_INSERT_RETRIES = 5;
+
+function spatialPayload(input: UpdateBusinessInput) {
+  const { latitude, longitude, modality, deliveryZones } = input;
+  return {
+    latitude,
+    longitude,
+    location: modality !== 'ONLINE' && typeof latitude === 'number' && typeof longitude === 'number'
+      ? `POINT(${longitude} ${latitude})`
+      : null,
+    delivery_zones: deliveryZones,
+  };
+}
+
+function editablePayload(input: UpdateBusinessInput): Database['public']['Tables']['businesses']['Update'] {
+  return {
+    name: input.name,
+    tagline: input.tagline,
+    story: input.story,
+    whatsapp: input.whatsapp,
+    address: input.address,
+    category_id: input.categoryId,
+    logo_image: input.logoUrl,
+    cover_image: input.coverUrl,
+    ...spatialPayload(input),
+    updated_at: new Date().toISOString(),
+  };
+}
 
 /** Private moderation listing; the route authenticates before validating status. */
 export const getByStatus = asyncHandler(async (req: Request, res: Response): Promise<void> => {
@@ -94,6 +123,21 @@ export const getAllApproved = asyncHandler(async (req: Request, res: Response): 
   res.status(200).json({ success: true, data: data ?? [] });
 });
 
+/** The deployed bounds RPC must enforce public projection and APPROVED gating. */
+export const getMap = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const { minLng, minLat, maxLng, maxLat, categoryId, search } = req.query as unknown as MapBusinessesQuery;
+  const { data, error } = await getSupabaseDbAdmin().rpc('get_businesses_in_bounds', {
+    min_lng: minLng,
+    min_lat: minLat,
+    max_lng: maxLng,
+    max_lat: maxLat,
+    p_category_id: categoryId ?? null,
+    p_search: search ?? null,
+  });
+  if (error) throw ApiError.internal(error.message);
+  res.status(200).json({ success: true, data: data ?? [] });
+});
+
 /**
  * GET /api/v1/businesses/:slug
  *
@@ -116,6 +160,10 @@ export const getBySlug = asyncHandler(async (req: Request, res: Response): Promi
 
   if (error) throw ApiError.internal(error.message);
   if (!business) throw ApiError.notFound('Business not found');
+
+  const gallery = await supabase.rpc('public_business_gallery', { target_business: business.id });
+  if (gallery.error) throw featureError(gallery.error);
+  if (gallery.data === null) throw ApiError.notFound('Business not found');
 
   // supabase-js cannot express SQL-only increments in a plain update; the
   // RPC executes the atomic `views_count = coalesce(views_count, 0) + 1`.
@@ -143,7 +191,7 @@ export const getBySlug = asyncHandler(async (req: Request, res: Response): Promi
   // executed atomically (RPC) or written explicitly (fallback).
   res.status(200).json({
     success: true,
-    data: { ...business, views_count: (business.views_count ?? 0) + 1 },
+    data: { ...business, views_count: (business.views_count ?? 0) + 1, gallery: gallery.data },
   });
 });
 
@@ -180,16 +228,7 @@ export const updateMyBusiness = asyncHandler(async (req: Request, res: Response)
   if (!user) throw ApiError.unauthorized('Authentication required');
 
   const supabase = getSupabaseDbAdmin();
-  const { name, tagline, story, whatsapp, address } = req.body;
-
-  const updatePayload: Database['public']['Tables']['businesses']['Update'] = {
-    updated_at: new Date().toISOString(),
-  };
-  if (name) updatePayload.name = name;
-  if (tagline !== undefined) updatePayload.tagline = tagline;
-  if (story) updatePayload.story = story;
-  if (whatsapp) updatePayload.whatsapp = whatsapp;
-  if (address !== undefined) updatePayload.address = address;
+  const updatePayload = editablePayload(req.body as UpdateBusinessInput);
 
   const { data: updated, error } = await supabase
     .from('businesses')
@@ -203,6 +242,23 @@ export const updateMyBusiness = asyncHandler(async (req: Request, res: Response)
   res.status(200).json({ success: true, data: updated });
 });
 
+/** Ownership is constrained on the actual write, including for administrators. */
+export const updateById = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  if (!req.user) throw ApiError.unauthorized('Authentication required');
+  const { id } = req.params as { id: string };
+  const { data, error } = await getSupabaseDbAdmin()
+    .from('businesses')
+    .update(editablePayload(req.body as UpdateBusinessInput))
+    .eq('id', id)
+    .eq('owner_id', req.user.id)
+    .select('*, category:categories(*)')
+    .maybeSingle();
+
+  if (error) throw ApiError.internal(error.message);
+  if (!data) throw ApiError.notFound('Business not found');
+  res.status(200).json({ success: true, data });
+});
+
 /**
  * POST /api/v1/businesses
  *
@@ -213,16 +269,7 @@ export const create = asyncHandler(async (req: Request, res: Response): Promise<
   const user = req.user;
   if (!user) throw ApiError.unauthorized('Authentication required');
 
-  const input = req.body as {
-    name: string;
-    tagline?: string;
-    story: string;
-    whatsapp: string;
-    categoryId: string;
-    logoUrl?: string | null;
-    coverUrl?: string | null;
-    address?: string | null;
-  };
+  const input = req.body as CreateBusinessInput;
 
   const { base, slug: initialSlug } = await resolveUniqueSlug(input.name);
 
@@ -240,6 +287,7 @@ export const create = asyncHandler(async (req: Request, res: Response): Promise<
         logo_image: input.logoUrl ?? null,
         cover_image: input.coverUrl ?? null,
         address: input.address ?? null,
+        ...spatialPayload(input),
         owner_id: user.id,
         slug,
         status: 'PENDING' as BusinessStatus,

@@ -1,5 +1,6 @@
 import type { ApiResponse, Business, Category } from '../types/business';
 import type { AdminBusiness, BusinessStatus, ModerationDecision } from '../types/business';
+import type { BusinessAnalytics, BusinessGalleryImage } from '../types/business';
 import { z } from 'zod';
 
 const RAW_API_URL =
@@ -11,6 +12,17 @@ const RAW_API_URL =
 export const API_BASE = RAW_API_URL.replace(/\/+$/, '').endsWith('/api/v1')
   ? RAW_API_URL.replace(/\/+$/, '')
   : `${RAW_API_URL.replace(/\/+$/, '')}/api/v1`;
+
+/** Best effort only: this must never interrupt the anchor's default navigation. */
+export function trackWhatsappClick(businessId: string, send: typeof fetch = fetch): void {
+  try {
+    void send(`${API_BASE}/businesses/${encodeURIComponent(businessId)}/click-whatsapp`, {
+      method: 'POST', keepalive: true, credentials: 'omit',
+    }).catch(() => undefined);
+  } catch {
+    // A synchronous transport failure is not a contact/navigation failure.
+  }
+}
 
 const moderationBusinessSchema = z.object({
   id: z.string(), name: z.string(), slug: z.string(), tagline: z.string(),
@@ -106,27 +118,62 @@ export async function fetchBusinessBySlug(slug: string): Promise<Business | null
   }
 }
 
-export async function fetchMyBusiness(token: string): Promise<Business | null> {
-  try {
-    const response = await fetch(`${API_BASE}/businesses/me`, {
-      headers: {
-        Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      cache: 'no-store',
-    });
+export function fetchMyBusiness(token: string, signal?: AbortSignal): Promise<Business | null> {
+  return ownerRequest('/businesses/me', token, moderationBusinessSchema.nullable(), { signal });
+}
 
-    if (!response.ok) {
-      if (response.status === 404) return null;
-      throw new Error(`Failed to fetch my business: ${response.status}`);
-    }
+const galleryImageSchema = z.object({
+  id: z.string().uuid(), image_url: z.string().url(), caption: z.string().max(200).nullable(),
+  display_order: z.number().int().min(0).max(4),
+});
+const analyticsSchema = z.object({
+  views_count: z.number().finite().nonnegative(),
+  total_whatsapp_clicks: z.number().finite().nonnegative(),
+  gallery: z.array(galleryImageSchema).max(5),
+});
 
-    const json = (await response.json()) as ApiResponse<Business | null>;
-    return json.data ?? null;
-  } catch (error) {
-    console.error('Error in fetchMyBusiness:', error);
-    return null;
+export class OwnerApiError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+async function ownerRequest<T>(path: string, token: string, schema: z.ZodType<T>, init: RequestInit): Promise<T> {
+  if (!token) throw new OwnerApiError(401, 'La sesión no está disponible. Inicia sesión de nuevo.');
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init, cache: 'no-store', credentials: 'omit',
+    // Do not set Content-Type: the browser must generate the multipart boundary.
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+  });
+  const envelope = z.object({ success: z.boolean(), data: z.unknown().optional() }).safeParse(await response.json().catch(() => null));
+  if (!response.ok || !envelope.success || !envelope.data.success) {
+    const messages: Record<number, string> = {
+      401: 'La sesión venció. Inicia sesión de nuevo.',
+      403: 'No tienes permiso para realizar esta operación.',
+      404: 'El emprendimiento o la imagen ya no están disponibles para tu cuenta.',
+      409: 'La galería alcanzó su límite o tiene una limpieza pendiente. Actualiza los datos.',
+      413: 'La imagen supera el máximo de 5 MiB.',
+      400: 'Revisa el formato de la imagen y la descripción antes de intentarlo de nuevo.',
+    };
+    throw new OwnerApiError(response.status, messages[response.status] || 'No fue posible completar la operación. Actualiza los datos; si el problema persiste, solicita asistencia.');
   }
+  const result = schema.safeParse(envelope.data.data);
+  if (!result.success) throw new OwnerApiError(502, 'El servidor devolvió datos no válidos. Intenta actualizar de nuevo.');
+  return result.data;
+}
+
+export function fetchBusinessAnalytics(token: string, signal?: AbortSignal): Promise<BusinessAnalytics | null> {
+  return ownerRequest('/businesses/me/analytics', token, analyticsSchema.nullable(), { signal });
+}
+
+export function uploadGalleryImage(businessId: string, file: File, caption: string, token: string, signal?: AbortSignal): Promise<BusinessGalleryImage> {
+  const body = new FormData();
+  body.append('image', file);
+  if (caption.trim()) body.append('caption', caption.trim());
+  return ownerRequest(`/businesses/${encodeURIComponent(businessId)}/gallery`, token, galleryImageSchema, { method: 'POST', body, signal });
+}
+
+export function deleteGalleryImage(businessId: string, imageId: string, token: string, signal?: AbortSignal): Promise<{ id: string }> {
+  return ownerRequest(`/businesses/${encodeURIComponent(businessId)}/gallery/${encodeURIComponent(imageId)}`, token,
+    z.object({ id: z.string().uuid() }), { method: 'DELETE', signal });
 }
 
 export async function fetchCategories(): Promise<Category[]> {

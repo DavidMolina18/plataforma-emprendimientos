@@ -28,3 +28,27 @@ export const updateBusinessStatusSchema = z.object({
 export const businessIdParamsSchema = z.object({
   id: z.string().uuid(),
 });
+
+// Require a scalar decimal string before coercion: Number('') and arrays are not bounds.
+const bound = (limit: number) => z.string().trim().min(1)
+  .regex(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/)
+  .transform(Number)
+  .pipe(z.number().min(-limit).max(limit));
+
+export const mapBusinessesQuerySchema = z.object({
+  minLng: bound(180),
+  minLat: bound(90),
+  maxLng: bound(180),
+  maxLat: bound(90),
+  categoryId: z.preprocess(
+    (value) => value === '' ? undefined : value,
+    z.string().uuid().optional(),
+  ),
+  search: z.string().trim().transform((value) => value || undefined).optional(),
+}).refine((bounds) => bounds.minLng <= bounds.maxLng, {
+  path: ['maxLng'], message: 'maxLng must be greater than or equal to minLng',
+}).refine((bounds) => bounds.minLat <= bounds.maxLat, {
+  path: ['maxLat'], message: 'maxLat must be greater than or equal to minLat',
+});
+
+export type MapBusinessesQuery = z.infer<typeof mapBusinessesQuerySchema>;

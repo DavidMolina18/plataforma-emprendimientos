@@ -1,3 +1,6 @@
+import type { BusinessGalleryImage } from '@plataforma/shared';
+export type { BusinessAnalytics, BusinessGalleryImage } from '@plataforma/shared';
+
 export interface Category {
   id: string;
   name: string;
@@ -22,6 +25,7 @@ export interface Business {
   created_at: string | null;
   updated_at: string | null;
   category?: Category | null;
+  gallery?: BusinessGalleryImage[];
 }
 
 export interface ApiResponse<T> {
