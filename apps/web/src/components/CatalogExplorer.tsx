@@ -1,11 +1,17 @@
 'use client';
 
-import { useState, useMemo, useTransition } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
+import dynamic from 'next/dynamic';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Search } from 'lucide-react';
-import type { Business, Category } from '../types/business';
+import type { Business } from '../types/business';
 import { API_BASE } from '../lib/api';
 import { CategoryFilter } from './CategoryFilter';
 import { BusinessGrid } from './BusinessGrid';
+import { filterCatalog } from './map-explorer';
+
+const MapExplorer = dynamic(() => import('./MapExplorer'), { ssr: false,
+  loading: () => <p role="status" className="p-6 text-mist">Cargando mapa...</p> });
 
 interface CatalogExplorerProps {
   initialBusinesses: Business[];
@@ -15,8 +21,12 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
   const [businesses, setBusinesses] = useState<Business[]>(initialBusinesses);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [viewMode, setViewMode] = useState<'grid' | 'map'>('grid');
+  const reducedMotion = useReducedMotion();
   const [isLoadingCategory, setIsLoadingCategory] = useState(false);
+  const categoryRequest = useRef(0);
+  const categoryAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => { categoryRequest.current++; categoryAbort.current?.abort(); }, []);
 
   // Extract unique categories from businesses or their relations
   const categories = useMemo(() => {
@@ -34,10 +44,12 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
   // Handle category selection
   const handleSelectCategory = async (categoryId: string | null) => {
     setSelectedCategory(categoryId);
-
-    // If we want to fetch filtered businesses directly from API
+    const generation = ++categoryRequest.current;
+    categoryAbort.current?.abort();
+    const controller = new AbortController();
+    categoryAbort.current = controller;
+    setBusinesses(initialBusinesses);
     setIsLoadingCategory(true);
-    startTransition(async () => {
       try {
         const url = new URL(`${API_BASE}/businesses`);
         if (categoryId) {
@@ -45,33 +57,25 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
         }
         const res = await fetch(url.toString(), {
           headers: { Accept: 'application/json' },
+          signal: controller.signal,
         });
         if (res.ok) {
           const json = await res.json();
-          if (json.data) {
+          if (generation === categoryRequest.current && Array.isArray(json.data)) {
             setBusinesses(json.data);
           }
         }
       } catch (err) {
-        console.error('Failed to filter by category:', err);
+        if (generation === categoryRequest.current && !controller.signal.aborted) console.error('Failed to filter by category:', err);
       } finally {
-        setIsLoadingCategory(false);
+        if (generation === categoryRequest.current) setIsLoadingCategory(false);
       }
-    });
   };
 
   // Filter businesses locally by search query
   const filteredBusinesses = useMemo(() => {
-    if (!searchQuery.trim()) return businesses;
-    const query = searchQuery.toLowerCase().trim();
-    return businesses.filter((b) => {
-      const matchName = b.name.toLowerCase().includes(query);
-      const matchTagline = b.tagline?.toLowerCase().includes(query);
-      const matchCategory = b.category?.name.toLowerCase().includes(query);
-      const matchStory = b.story?.toLowerCase().includes(query);
-      return matchName || matchTagline || matchCategory || matchStory;
-    });
-  }, [businesses, searchQuery]);
+    return filterCatalog(businesses, { categoryId: selectedCategory, search: searchQuery });
+  }, [businesses, selectedCategory, searchQuery]);
 
   return (
     <section className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-24">
@@ -81,6 +85,7 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
           <Search className="absolute left-4 w-5 h-5 text-mist pointer-events-none" />
           <input
             type="text"
+            aria-label="Buscar emprendimientos"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar por nombre, categoría o producto..."
@@ -90,24 +95,29 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
       </div>
 
       {/* Category Filter */}
-      {categories.length > 0 && (
-        <div className="mb-10">
+        <div className="mb-10 flex flex-wrap items-center justify-center gap-4">
+          {categories.length > 0 &&
           <CategoryFilter
             categories={categories}
             selectedCategoryId={selectedCategory}
             onSelectCategory={handleSelectCategory}
-          />
+          />}
+          <div role="group" aria-label="Vista del catálogo" className="flex shrink-0 rounded-full border border-slateVeil bg-carbon p-1">
+            {(['grid', 'map'] as const).map((mode) => <button key={mode} type="button" aria-pressed={viewMode === mode}
+              onClick={() => setViewMode(mode)} className={`relative rounded-full px-5 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electricCyan ${viewMode === mode ? 'text-deepInk font-bold' : 'text-mist'}`}>
+              {viewMode === mode && <motion.div layoutId="viewModeIndicator" transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 400, damping: 30 }} className="absolute inset-0 rounded-full bg-electricCyan" />}
+              <span className="relative">{mode === 'grid' ? 'Grilla' : 'Mapa'}</span>
+            </button>)}
+          </div>
         </div>
-      )}
 
       {/* Discovery Grid */}
       <div className="mt-6">
-        <BusinessGrid
+        {viewMode === 'map' ? <MapExplorer businesses={initialBusinesses} categoryId={selectedCategory} search={searchQuery} onGrid={() => setViewMode('grid')} /> : <BusinessGrid
           businesses={filteredBusinesses}
-          isLoading={isLoadingCategory || isPending}
-        />
+          isLoading={isLoadingCategory}
+        />}
       </div>
     </section>
   );
 }
-

@@ -33,6 +33,8 @@ const moderationBusinessSchema = z.object({
   address: z.string().nullable().optional(), instagram_url: z.string().nullable().optional(),
   created_at: z.string().nullable(), updated_at: z.string().nullable(),
   latitude: z.number().nullable().optional(), longitude: z.number().nullable().optional(),
+  modality: z.enum(['PHYSICAL', 'HYBRID', 'ONLINE']).default('PHYSICAL'),
+  delivery_zones: z.array(z.string()).default([]),
   owner_id: z.string(),
   category: z.object({ id: z.string(), name: z.string(), slug: z.string() }).nullable().optional(),
 });
@@ -141,7 +143,7 @@ async function ownerRequest<T>(path: string, token: string, schema: z.ZodType<T>
   const response = await fetch(`${API_BASE}${path}`, {
     ...init, cache: 'no-store', credentials: 'omit',
     // Do not set Content-Type: the browser must generate the multipart boundary.
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, ...init.headers },
   });
   const envelope = z.object({ success: z.boolean(), data: z.unknown().optional() }).safeParse(await response.json().catch(() => null));
   if (!response.ok || !envelope.success || !envelope.data.success) {
@@ -151,7 +153,7 @@ async function ownerRequest<T>(path: string, token: string, schema: z.ZodType<T>
       404: 'El emprendimiento o la imagen ya no están disponibles para tu cuenta.',
       409: 'La galería alcanzó su límite o tiene una limpieza pendiente. Actualiza los datos.',
       413: 'La imagen supera el máximo de 5 MiB.',
-      400: 'Revisa el formato de la imagen y la descripción antes de intentarlo de nuevo.',
+      400: 'Revisa los datos antes de intentarlo de nuevo.',
     };
     throw new OwnerApiError(response.status, messages[response.status] || 'No fue posible completar la operación. Actualiza los datos; si el problema persiste, solicita asistencia.');
   }
@@ -237,6 +239,10 @@ export async function uploadBusinessImages(
 }
 
 export interface CreateBusinessPayload {
+  modality?: 'PHYSICAL' | 'HYBRID' | 'ONLINE';
+  latitude?: number | null;
+  longitude?: number | null;
+  deliveryZones?: string[];
   name: string;
   tagline?: string;
   story: string;
@@ -272,7 +278,7 @@ export async function createBusiness(
 
     return {
       success: true,
-      data: json.data,
+      data: moderationBusinessSchema.parse(json.data),
     };
   } catch (error) {
     console.error('Error creating business:', error);
@@ -308,7 +314,7 @@ export async function updateMyBusiness(
 
     return {
       success: true,
-      data: json.data,
+      data: moderationBusinessSchema.parse(json.data),
     };
   } catch (error) {
     console.error('Error updating business:', error);
@@ -317,4 +323,11 @@ export async function updateMyBusiness(
       error: 'Error de conexión con el servidor.',
     };
   }
+}
+
+/** JSON owner mutation for the explicitly selected business, never implicit /me selection. */
+export function updateBusinessLocation(id: string, payload: Partial<CreateBusinessPayload>, token: string, signal?: AbortSignal): Promise<Business> {
+  return ownerRequest(`/businesses/${encodeURIComponent(id)}`, token, moderationBusinessSchema, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal,
+  });
 }

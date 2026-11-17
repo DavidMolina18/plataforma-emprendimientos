@@ -85,6 +85,7 @@ export type Database = {
           latitude: number | null
           location: unknown | null
           delivery_zones: string[]
+          modality: "PHYSICAL" | "HYBRID" | "ONLINE"
           logo_image: string | null
           longitude: number | null
           name: string
@@ -107,6 +108,7 @@ export type Database = {
           latitude?: number | null
           location?: unknown | null
           delivery_zones?: string[]
+          modality?: "PHYSICAL" | "HYBRID" | "ONLINE"
           logo_image?: string | null
           longitude?: number | null
           name: string
@@ -129,6 +131,7 @@ export type Database = {
           latitude?: number | null
           location?: unknown | null
           delivery_zones?: string[]
+          modality?: "PHYSICAL" | "HYBRID" | "ONLINE"
           logo_image?: string | null
           longitude?: number | null
           name?: string

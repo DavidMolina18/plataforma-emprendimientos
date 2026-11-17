@@ -38,7 +38,9 @@ const database = {
         if (databaseError) return { data: null, error: { code: 'XX000', message: 'isolated database failure' } };
         if (call.operation === 'insert') {
           if (insertConflicts-- > 0) return { data: null, error: { code: '23505', message: 'slug conflict' } };
-          return { data: { id: businessId, ...call.payload }, error: null };
+          const row = { id: businessId, ...call.payload };
+          rows.push(row);
+          return { data: row, error: null };
         }
         const matches = rows.filter((row) => Object.entries(call.filters).every(([key, value]) => row[key] === value));
         if (call.operation === 'update') {
@@ -91,7 +93,7 @@ beforeEach(() => {
   rpcError = null;
   throwRpc = false;
   rows = [{ id: businessId, owner_id: 'owner', slug: 'existing', status: 'APPROVED', views_count: 3,
-    latitude: 12, longitude: 34, location: 'POINT(34 12)', delivery_zones: ['old'] }];
+    latitude: 12, longitude: 34, location: 'POINT(34 12)', delivery_zones: ['old'], modality: 'PHYSICAL' }];
 });
 
 async function request(path: string, method = 'GET', body?: Row, token?: string) {
@@ -147,7 +149,7 @@ test('create persists mapped fields, session owner, pending status and lng/lat W
     name: createBody.name, tagline: '', story: createBody.story, whatsapp: createBody.whatsapp,
     category_id: categoryId, logo_image: 'https://example.com/logo.png', cover_image: 'https://example.com/cover.png',
     address: 'Address', latitude: 0, longitude: -73, location: 'POINT(-73 0)', delivery_zones: ['north'],
-    owner_id: 'owner', slug: 'new-business', status: 'PENDING',
+    owner_id: 'owner', slug: 'new-business', status: 'PENDING', modality: 'HYBRID',
   });
   assert.equal((await response.json()).success, true);
 });
@@ -184,8 +186,21 @@ test('create and both update routes apply every location replacement case and pr
       assert.equal(payload.latitude, body.latitude);
       assert.equal(payload.longitude, body.longitude);
       assert.deepEqual(payload.delivery_zones, []);
-      assert.equal('modality' in payload, false);
+      assert.equal(payload.modality, body.modality ?? (path ? undefined : 'PHYSICAL'));
     }
+  }
+});
+
+test('omitted PATCH modality preserves stored ONLINE while retaining request-based geometry replacement', async () => {
+  for (const path of [`/${businessId}`, '/me']) {
+    rows[0].modality = 'ONLINE';
+    rows[0].location = null;
+    const response = await request(path, 'PATCH', { latitude: 0, longitude: 2 }, 'owner');
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.data.modality, 'ONLINE');
+    assert.equal(result.data.location, 'POINT(2 0)');
+    assert.equal(mutation().payload.modality, undefined);
   }
 });
 
@@ -232,7 +247,7 @@ test('owner mutations reject missing/invalid auth, invalid IDs and invalid bodie
       assert.equal((await request(path, method, {}, token)).status, 401);
       assert.equal(calls.some((call) => call.table === 'businesses'), false);
     }
-    for (const body of [{ latitude: '0' }, { longitude: 181 }, { deliveryZones: null }, { deliveryZones: [2] }, { modality: 'REMOTE' }]) {
+    for (const body of [{ latitude: '0' }, { longitude: 181 }, { deliveryZones: null }, { deliveryZones: [2] }, { modality: 'REMOTE' }, { modality: null }]) {
       const response = await request(path, method, { ...(path ? {} : createBody), ...body }, 'owner');
       assert.equal(response.status, 400);
       assert.equal((await response.json()).success, false);
@@ -275,7 +290,8 @@ test('/me replaces explicit zones and strips protected columns without changing 
   assert.deepEqual(filters, { owner_id: 'owner' });
   assert.deepEqual(payload.delivery_zones, ['west']);
   assert.equal(payload.location, null);
-  for (const key of ['owner_id', 'status', 'views_count', 'slug', 'modality']) assert.equal(key in payload, false);
+  assert.equal(payload.modality, 'ONLINE');
+  for (const key of ['owner_id', 'status', 'views_count', 'slug']) assert.equal(key in payload, false);
   const result = await response.json();
   assert.equal(result.data.owner_id, 'owner');
   assert.equal(result.data.status, 'APPROVED');
@@ -283,6 +299,27 @@ test('/me replaces explicit zones and strips protected columns without changing 
 });
 
 const world = { minLng: '-180', minLat: '-90', maxLng: '180', maxLat: '90' };
+
+test('exact modality survives create, both PATCH paths, owner reads and omitted PATCH for every mode', async () => {
+  assert.equal(createBusinessSchema.parse(createBody).modality, 'PHYSICAL');
+  assert.equal(updateBusinessSchema.parse({}).modality, undefined);
+  const created = await request('', 'POST', createBody, 'new-owner');
+  assert.equal((await created.json()).data.modality, 'PHYSICAL');
+  for (const modality of ['PHYSICAL', 'HYBRID', 'ONLINE']) {
+    const response = await request('', 'POST', { ...createBody, modality }, `new-${modality}`);
+    assert.equal((await response.json()).data.modality, modality);
+    assert.equal((await (await request('/me', 'GET', undefined, `new-${modality}`)).json()).data.modality, modality);
+    for (const path of ['/me', `/${businessId}`]) {
+      const updated = await request(path, 'PATCH', { modality, latitude: 0, longitude: 0, deliveryZones: [] }, 'owner');
+      assert.equal((await updated.json()).data.modality, modality);
+      assert.equal(mutation().payload.modality, modality);
+      const omitted = await request(path, 'PATCH', { name: 'Unrelated' }, 'owner');
+      assert.equal('modality' in mutation().payload, false);
+      assert.equal((await omitted.json()).data.modality, modality);
+      assert.equal((await (await request('/me', 'GET', undefined, 'owner')).json()).data.modality, modality);
+    }
+  }
+});
 const mapPath = (query: Record<string, string>) => `/map?${new URLSearchParams(query)}`;
 
 test('map is public and uses exactly the typed six-argument RPC without detail or view effects', async () => {

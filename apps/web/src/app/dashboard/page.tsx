@@ -28,6 +28,7 @@ import { useAuth } from '../../context/AuthContext';
 import { fetchMyBusiness } from '../../lib/api';
 import { BusinessCard } from '../../components/BusinessCard';
 import { EditBusinessModal } from '../../components/EditBusinessModal';
+import { EditBusinessLocationModal } from '../../components/EditBusinessLocationModal';
 import { shouldRedirectToLogin } from '../../components/logout-navigation';
 import { BusinessInsights } from '../../components/BusinessInsights';
 
@@ -63,6 +64,7 @@ function DashboardSession() {
   const [business, setBusiness] = useState<Business | null>(null);
   const [loadingBusiness, setLoadingBusiness] = useState(true);
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [businessError, setBusinessError] = useState(false);
   const businessRequest = useRef(0);
@@ -289,7 +291,11 @@ function DashboardSession() {
               </div>
 
               {/* Action Buttons in Header */}
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <button type="button" onClick={() => setLocationModalOpen(true)}
+                  className="px-4 py-2.5 rounded-xl bg-electricCyan/10 border border-electricCyan/50 text-sm font-semibold text-electricCyan">
+                  Editar ubicación
+                </button>
                 <button
                   type="button"
                   onClick={() => setEditModalOpen(true)}
@@ -322,7 +328,7 @@ function DashboardSession() {
                     Sector & Modalidad
                   </span>
                   <div className="w-9 h-9 rounded-xl bg-slateVeil/50 border border-slateVeil flex items-center justify-center text-tealPulse">
-                    {business.address?.toLowerCase().includes('digital') ? (
+                    {business.modality === 'ONLINE' ? (
                       <Truck className="w-4 h-4" />
                     ) : (
                       <Store className="w-4 h-4" />
@@ -335,10 +341,10 @@ function DashboardSession() {
                     {business.category?.name ?? 'Emprendimiento'}
                   </p>
                   <p className="text-xs text-mist truncate">
-                    {business.address
-                      ? business.address
-                      : 'Modalidad física con atención directa'}
+                    {business.modality === 'ONLINE' ? 'En línea' : business.modality === 'HYBRID' ? 'Híbrido' : 'Físico'}
+                    {business.address ? ` · ${business.address}` : ''}
                   </p>
+                  {!!business.delivery_zones?.length && <p className="text-xs text-mist">{business.delivery_zones.join(', ')}</p>}
                 </div>
               </div>
 
@@ -480,6 +486,10 @@ function DashboardSession() {
       </div>
 
       {/* Edit Business Details Modal */}
+      {business && token && locationModalOpen && <EditBusinessLocationModal business={business} token={token}
+        onClose={() => setLocationModalOpen(false)} onUpdated={(updated) => {
+          setBusiness((current) => current?.id === updated.id ? updated : current);
+        }} />}
       {business && token && (
         <EditBusinessModal
           isOpen={editModalOpen}

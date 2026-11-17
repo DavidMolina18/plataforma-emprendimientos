@@ -9,6 +9,10 @@ export interface Category {
 }
 
 export interface Business {
+  modality?: 'PHYSICAL' | 'HYBRID' | 'ONLINE';
+  latitude?: number | null;
+  longitude?: number | null;
+  delivery_zones?: string[];
   id: string;
   name: string;
   slug: string;
@@ -42,6 +46,4 @@ export type ModerationDecision = Exclude<BusinessStatus, 'PENDING'>;
 export interface AdminBusiness extends Business {
   owner_id: string;
   owner: { name: string; email: string } | null;
-  latitude?: number | null;
-  longitude?: number | null;
 }

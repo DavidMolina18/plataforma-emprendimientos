@@ -6,14 +6,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { createBusinessSchema } from '@plataforma/shared';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   Building2,
   Tag,
   FolderTree,
   BookOpen,
   MapPin,
-  Truck,
   MessageCircle,
   ImageIcon,
   CheckCircle2,
@@ -26,8 +25,10 @@ import type { Category } from '../types/business';
 import { useAuth } from '../context/AuthContext';
 import { fetchCategories, uploadBusinessImages, createBusiness } from '../lib/api';
 import { ImageUploadZone } from './ImageUploadZone';
+import { BusinessLocationFields } from './BusinessLocationFields';
+import { locationPayload, type LocationDraft } from './business-location';
+import { EMPTY_LOCATION } from './location-picker';
 
-type OperatingMode = 'PHYSICAL' | 'DIGITAL';
 const categorySchema = createBusinessSchema.pick({ categoryId: true });
 
 export function NewBusinessForm() {
@@ -43,10 +44,7 @@ export function NewBusinessForm() {
   });
   const categoryId = watch('categoryId');
   const [story, setStory] = useState('');
-  const [operatingMode, setOperatingMode] = useState<OperatingMode>('PHYSICAL');
-  const [address, setAddress] = useState('');
-  const [neighborhood, setNeighborhood] = useState('');
-  const [shippingCoverage, setShippingCoverage] = useState('');
+  const [location, setLocation] = useState<LocationDraft>({ modality: 'PHYSICAL', location: EMPTY_LOCATION, zones: [] });
   const [countryCode, setCountryCode] = useState('+57');
   const [phone, setPhone] = useState('');
 
@@ -96,7 +94,7 @@ export function NewBusinessForm() {
       errors.phone = 'Ingresa un número telefónico válido (entre 7 y 14 dígitos).';
     }
 
-    if (operatingMode === 'PHYSICAL' && !address.trim()) {
+    if (location.modality !== 'ONLINE' && !location.location.address.trim()) {
       errors.address = 'Ingresa la dirección de tu punto de venta.';
     }
 
@@ -130,16 +128,6 @@ export function NewBusinessForm() {
         coverUrl = uploadResult.coverUrl || null;
       }
 
-      // 2. Format Address
-      let finalAddress: string | null = null;
-      if (operatingMode === 'PHYSICAL') {
-        finalAddress = neighborhood.trim()
-          ? `${address.trim()} (${neighborhood.trim()})`
-          : address.trim();
-      } else if (shippingCoverage.trim()) {
-        finalAddress = `Digital - Cobertura: ${shippingCoverage.trim()}`;
-      }
-
       // 3. Format Phone E.164
       const cleanDigits = phone.replace(/[^\d]/g, '');
       const cleanPrefix = countryCode.replace(/[^\d]/g, '');
@@ -156,7 +144,7 @@ export function NewBusinessForm() {
           categoryId,
           logoUrl,
           coverUrl,
-          address: finalAddress,
+          ...locationPayload(location),
         },
         token
       );
@@ -368,117 +356,8 @@ export function NewBusinessForm() {
           </div>
         </div>
 
-        {/* Operating Mode Selector Chips */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <button
-            type="button"
-            onClick={() => setOperatingMode('PHYSICAL')}
-            className={`p-4 rounded-xl border text-left transition-all flex items-start gap-3 cursor-pointer ${
-              operatingMode === 'PHYSICAL'
-                ? 'bg-electricCyan/10 border-electricCyan text-luminous ring-1 ring-electricCyan'
-                : 'bg-abyss border-slateVeil text-mist hover:text-luminous hover:border-slateVeil/80'
-            }`}
-          >
-            <MapPin
-              className={`w-5 h-5 shrink-0 mt-0.5 ${
-                operatingMode === 'PHYSICAL' ? 'text-electricCyan' : 'text-mist'
-              }`}
-            />
-            <div>
-              <p className="font-semibold text-sm">Físico (Punto de Venta)</p>
-              <p className="text-xs text-mist/70 mt-0.5">
-                Local comercial, tienda o taller con atención al público.
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setOperatingMode('DIGITAL')}
-            className={`p-4 rounded-xl border text-left transition-all flex items-start gap-3 cursor-pointer ${
-              operatingMode === 'DIGITAL'
-                ? 'bg-electricCyan/10 border-electricCyan text-luminous ring-1 ring-electricCyan'
-                : 'bg-abyss border-slateVeil text-mist hover:text-luminous hover:border-slateVeil/80'
-            }`}
-          >
-            <Truck
-              className={`w-5 h-5 shrink-0 mt-0.5 ${
-                operatingMode === 'DIGITAL' ? 'text-electricCyan' : 'text-mist'
-              }`}
-            />
-            <div>
-              <p className="font-semibold text-sm">100% Digital / Envíos</p>
-              <p className="text-xs text-mist/70 mt-0.5">
-                Atención por WhatsApp, redes y despachos a domicilio.
-              </p>
-            </div>
-          </button>
-        </div>
-
-        {/* Dynamic Location Fields */}
-        <AnimatePresence mode="wait">
-          {operatingMode === 'PHYSICAL' ? (
-            <motion.div
-              key="physical-mode"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2"
-            >
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-mist">
-                  Dirección del Local <span className="text-tealPulse">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Ej: Calle 45 # 12 - 34"
-                  className={`w-full px-4 py-3 rounded-xl bg-abyss border text-luminous placeholder-mist/40 text-sm focus:outline-none focus:ring-1 transition-all ${
-                    validationErrors.address
-                      ? 'border-red-500 focus:border-red-500 focus:ring-red-500'
-                      : 'border-slateVeil focus:border-electricCyan focus:ring-electricCyan'
-                  }`}
-                />
-                {validationErrors.address && (
-                  <p className="text-xs text-red-400 mt-1">{validationErrors.address}</p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-mist">
-                  Barrio o Zona <span className="text-mist/50 text-[10px]">(Opcional)</span>
-                </label>
-                <input
-                  type="text"
-                  value={neighborhood}
-                  onChange={(e) => setNeighborhood(e.target.value)}
-                  placeholder="Ej: Chapinero Alto"
-                  className="w-full px-4 py-3 rounded-xl bg-abyss border border-slateVeil text-luminous placeholder-mist/40 text-sm focus:outline-none focus:border-electricCyan focus:ring-1 focus:ring-electricCyan transition-all"
-                />
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="digital-mode"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className="pt-2 space-y-1.5"
-            >
-              <label className="block text-xs font-semibold uppercase tracking-wider text-mist">
-                Zona de Cobertura / Envíos
-              </label>
-              <input
-                type="text"
-                value={shippingCoverage}
-                onChange={(e) => setShippingCoverage(e.target.value)}
-                placeholder="Ej: Envíos a todo el país / Entregas en zona metropolitana"
-                className="w-full px-4 py-3 rounded-xl bg-abyss border border-slateVeil text-luminous placeholder-mist/40 text-sm focus:outline-none focus:border-electricCyan focus:ring-1 focus:ring-electricCyan transition-all"
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <BusinessLocationFields value={location} onChange={setLocation} />
+        {validationErrors.address && <p role="alert" className="text-xs text-red-400">{validationErrors.address}</p>}
       </div>
 
       {/* SECTION 3: Contacto Directo */}

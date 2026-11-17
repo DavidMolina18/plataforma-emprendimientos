@@ -24,7 +24,9 @@ test('admin listing uses explicit status, private token, no-store, and AbortSign
     assert.equal(init?.signal, controller.signal);
     return Response.json({ success: true, data: [business] });
   };
-  assert.deepEqual(await fetchAdminBusinesses('PENDING', 'isolated-token', controller.signal), [business]);
+  assert.deepEqual(await fetchAdminBusinesses('PENDING', 'isolated-token', controller.signal), [
+    { ...business, modality: 'PHYSICAL', delivery_zones: [] },
+  ]);
 });
 
 test('PATCH sends only the decision and preserves joins when reconciling the returned row', async () => {

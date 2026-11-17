@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Sparkles, Loader2, AlertCircle } from 'lucide-react';
 import type { Business } from '../types/business';
 import { updateMyBusiness } from '../lib/api';
+import { storedSpatialPayload } from './business-location';
 
 interface EditBusinessModalProps {
   isOpen: boolean;
@@ -66,6 +67,7 @@ export function EditBusinessModal({
       setIsSubmitting(true);
       const res = await updateMyBusiness(
         {
+          ...storedSpatialPayload(business),
           name: name.trim(),
           tagline: tagline.trim() || undefined,
           story: story.trim(),
@@ -239,4 +241,3 @@ export function EditBusinessModal({
     </AnimatePresence>
   );
 }
-

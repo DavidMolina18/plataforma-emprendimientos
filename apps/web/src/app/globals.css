@@ -8,3 +8,30 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 }
+
+.location-marker {
+  width: 28px;
+  height: 28px;
+  cursor: grab;
+  border-radius: 50%;
+  outline-offset: 5px;
+}
+
+.location-marker span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #33ddff;
+  border: 3px solid #fff;
+  box-shadow: 0 0 20px #33ddff;
+  animation: location-pulse 2s ease-out infinite;
+}
+
+@keyframes location-pulse {
+  50% { box-shadow: 0 0 0 10px rgb(51 221 255 / 0%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .location-marker span { animation: none; }
+}

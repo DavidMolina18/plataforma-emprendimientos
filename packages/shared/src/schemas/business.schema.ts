@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const businessModalitySchema = z.enum(['PHYSICAL', 'HYBRID', 'ONLINE']);
+
 export const createBusinessSchema = z.object({
   name: z.string().min(2).max(120),
   tagline: z.string().min(2).max(160).optional(),
@@ -14,10 +16,11 @@ export const createBusinessSchema = z.object({
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   deliveryZones: z.array(z.string()).default([]),
-  modality: z.enum(['PHYSICAL', 'HYBRID', 'ONLINE']).optional(),
+  modality: businessModalitySchema.default('PHYSICAL'),
 });
 
 // Reapply the default explicitly after making editable fields optional.
 export const updateBusinessSchema = createBusinessSchema.partial().extend({
   deliveryZones: createBusinessSchema.shape.deliveryZones,
+  modality: businessModalitySchema.optional(),
 });

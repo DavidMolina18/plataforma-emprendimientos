@@ -24,6 +24,7 @@ function spatialPayload(input: UpdateBusinessInput) {
       ? `POINT(${longitude} ${latitude})`
       : null,
     delivery_zones: deliveryZones,
+    ...(modality === undefined ? {} : { modality }),
   };
 }
 
