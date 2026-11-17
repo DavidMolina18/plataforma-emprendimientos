@@ -13,6 +13,7 @@ import {
   getBySlug,
   getMyBusiness,
   getMap,
+  getNearby,
   updateMyBusiness,
   updateById,
   updateStatus,
@@ -23,6 +24,7 @@ import {
   adminBusinessesQuerySchema,
   listBusinessesQuerySchema,
   mapBusinessesQuerySchema,
+  nearbyBusinessesQuerySchema,
   updateBusinessStatusSchema,
 } from './business.validation';
 
@@ -55,6 +57,7 @@ businessRouter.post('/:id/click-whatsapp', createClickLimiter(), validate(busine
 businessRouter.post('/:id/gallery', requireAuth, validate(businessIdParamsSchema, 'params'), requireGalleryOwner, uploadGalleryMultipart, uploadGallery);
 businessRouter.delete('/:id/gallery/:imageId', requireAuth, validate(galleryImageParams, 'params'), requireGalleryOwner, deleteGallery);
 businessRouter.get('/map', validate(mapBusinessesQuerySchema, 'query'), getMap);
+businessRouter.get('/nearby', validate(nearbyBusinessesQuerySchema, 'query'), getNearby);
 businessRouter.get('/:slug', getBySlug);
 businessRouter.post('/', requireAuth, validate(createBusinessSchema), create);
 // POST '/upload' is unambiguous: '/:slug' is GET-only, so a POST to

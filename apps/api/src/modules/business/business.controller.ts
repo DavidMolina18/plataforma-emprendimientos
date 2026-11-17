@@ -7,7 +7,7 @@ import { uploadImageToSupabase, type ImageFolder } from '../../services/storage.
 import { ApiError } from '../../utils/api-error';
 import { asyncHandler } from '../../utils/async-handler';
 import { featureError } from './business.gallery';
-import type { MapBusinessesQuery } from './business.validation';
+import type { MapBusinessesQuery, NearbyBusinessesQuery } from './business.validation';
 
 type Business = Tables<'businesses'>;
 type BusinessStatus = Database['public']['Enums']['business_status'];
@@ -122,6 +122,20 @@ export const getAllApproved = asyncHandler(async (req: Request, res: Response): 
   if (error) throw ApiError.internal(error.message);
 
   res.status(200).json({ success: true, data: data ?? [] });
+});
+
+/** Preserve the deployed nearby RPC's projection and distance ordering. */
+export const getNearby = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const { lat, lng, radiusKm, categoryId, search } = req.query as unknown as NearbyBusinessesQuery;
+  const { data, error } = await getSupabaseDbAdmin().rpc('get_nearby_businesses', {
+    user_lat: lat,
+    user_lng: lng,
+    radius_meters: radiusKm ? radiusKm * 1000 : null,
+    p_category_id: categoryId || null,
+    p_search: search || null,
+  });
+  if (error) throw ApiError.internal(error.message);
+  res.status(200).json({ success: true, data });
 });
 
 /** The deployed bounds RPC must enforce public projection and APPROVED gating. */

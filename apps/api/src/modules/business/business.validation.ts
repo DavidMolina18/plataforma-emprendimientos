@@ -52,3 +52,13 @@ export const mapBusinessesQuerySchema = z.object({
 });
 
 export type MapBusinessesQuery = z.infer<typeof mapBusinessesQuerySchema>;
+
+export const nearbyBusinessesQuerySchema = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  radiusKm: z.coerce.number().positive().optional(),
+  categoryId: z.string().uuid().optional(),
+  search: z.string().optional(),
+});
+
+export type NearbyBusinessesQuery = z.infer<typeof nearbyBusinessesQuerySchema>;

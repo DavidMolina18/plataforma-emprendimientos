@@ -247,6 +247,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_nearby_businesses: {
+        Args: {
+          user_lat: number
+          user_lng: number
+          radius_meters: number | null
+          p_category_id: string | null
+          p_search: string | null
+        }
+        // Only the supplied distance field is known; preserve the deployed projection.
+        Returns: { distance_meters: number }[]
+      }
       get_businesses_in_bounds: {
         Args: {
           min_lng: number
