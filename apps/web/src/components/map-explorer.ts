@@ -91,6 +91,7 @@ export function createViewportController(
     abort?.abort();
   };
   return {
+    cancel() { invalidate(); },
     schedule(bounds: MapBounds, filters: DiscoveryFilters, delay = 350) {
       if (disposed) return;
       invalidate();

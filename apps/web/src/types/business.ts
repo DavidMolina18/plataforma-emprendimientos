@@ -9,6 +9,7 @@ export interface Category {
 }
 
 export interface Business {
+  distance_meters?: number | null;
   modality?: 'PHYSICAL' | 'HYBRID' | 'ONLINE';
   latitude?: number | null;
   longitude?: number | null;

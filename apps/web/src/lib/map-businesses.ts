@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { API_BASE } from './api';
 
 export const mapBusinessSchema = z.object({
+  distance_meters: z.number().finite().nonnegative().nullable().optional(),
   id: z.string(), name: z.string(), slug: z.string(), tagline: z.string().nullable(),
   logo_url: z.string().nullable(), cover_url: z.string().nullable(),
   modality: z.enum(['PHYSICAL', 'HYBRID', 'ONLINE']), address: z.string().nullable(),

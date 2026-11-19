@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { motion } from 'framer-motion';
 import { Store } from 'lucide-react';
 import type { Business } from '../types/business';
+import { formatDistance } from '../lib/formatDistance';
 
 interface BusinessCardProps {
   business: Business;
@@ -13,6 +14,7 @@ interface BusinessCardProps {
 export function BusinessCard({ business }: BusinessCardProps) {
   const categoryName = business.category?.name ?? 'Emprendimiento';
   const displayImage = business.logo_image || business.cover_image;
+  const distance = formatDistance(business.distance_meters);
 
   return (
     <motion.div
@@ -48,10 +50,11 @@ export function BusinessCard({ business }: BusinessCardProps) {
 
         <div className="min-w-0 pt-3">
           {/* Category Badge */}
-          <div className="mb-2">
+          <div className="mb-2 flex flex-wrap items-center gap-1">
             <span className="inline-flex max-w-full items-center px-2 py-0.5 rounded-full text-xs font-medium tracking-wide bg-tealPulse/10 text-tealPulse border border-tealPulse/30">
               {categoryName}
             </span>
+            {distance && <span className="rounded-full border border-electricCyan/30 bg-electricCyan/10 px-2 py-0.5 text-xs font-medium text-electricCyan">{distance}</span>}
           </div>
 
           {/* Business Name */}

@@ -7,13 +7,22 @@ import type { DiscoveryFilters, MapBusiness } from '../lib/map-businesses';
 import { trackWhatsappClick } from '../lib/api';
 import { approvedContact, mapFeatures, onlineBusinesses, type ExplorerState } from './map-explorer';
 import { createMapExplorerSession, safeMapImage } from './map-explorer-map';
+import type { NearbyState } from './nearby-discovery';
+import { nearbyMapRows } from '../lib/nearby-businesses';
+import { formatDistance } from '../lib/formatDistance';
+import type { NearbyMapInput } from './nearby-map';
 
-interface Props { businesses: Business[]; categoryId: string | null; search: string; onGrid(): void }
+interface Props { businesses: Business[]; nearby?: NearbyState | null; categoryId: string | null; search: string; onGrid(): void; onNearbyRetry?(): void }
 
-export default function MapExplorer({ businesses, categoryId, search, onGrid }: Props) {
+export default function MapExplorer({ businesses, nearby = null, categoryId, search, onGrid, onNearbyRetry }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const session = useRef<ReturnType<typeof createMapExplorerSession> | null>(null);
   const filters = useRef<DiscoveryFilters>({ categoryId, search });
+  const nearbyInput = useMemo<NearbyMapInput | null>(() => nearby?.userLocation ? {
+    location: nearby.userLocation, radiusKm: nearby.radiusKm,
+    state: { rows: nearbyMapRows(nearby.rows), loading: nearby.loading, error: nearby.error },
+  } : null, [nearby]);
+  const latestNearby = useRef(nearbyInput);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [state, setState] = useState<ExplorerState>({ rows: [], loading: true, error: null });
@@ -22,7 +31,12 @@ export default function MapExplorer({ businesses, categoryId, search, onGrid }: 
   const closeButton = useRef<HTMLButtonElement>(null);
   const selectionTrigger = useRef<HTMLElement | null>(null);
   const digital = useMemo(() => onlineBusinesses(businesses, { categoryId, search }), [businesses, categoryId, search]);
-  const contact = selected ? approvedContact(selected.id, businesses) : null;
+  const contact = selected ? approvedContact(selected.id, nearby?.userLocation ? nearby.rows : businesses) : null;
+
+  useLayoutEffect(() => {
+    latestNearby.current = nearbyInput;
+    session.current?.setNearby(nearbyInput);
+  }, [nearbyInput]);
 
   useLayoutEffect(() => {
     filters.current = { categoryId, search };
@@ -50,7 +64,7 @@ export default function MapExplorer({ businesses, categoryId, search, onGrid }: 
           selectionTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           setSelected(row);
         },
-      });
+      }, latestNearby.current);
       session.current = current;
     }).catch(fail);
     return () => { disposed = true; current?.dispose(); if (session.current === current) session.current = null; };
@@ -71,7 +85,7 @@ export default function MapExplorer({ businesses, categoryId, search, onGrid }: 
           : state.error ? <p role="alert">{state.error}</p>
             : state.loading ? <p role="status">Explorando zona...</p>
               : <p role="status">No hay emprendimientos ubicados en esta zona con estos filtros.</p>}
-        {(failed || state.error) && <button type="button" onClick={() => failed ? setAttempt((value) => value + 1) : session.current?.retry()}
+        {(failed || state.error) && <button type="button" onClick={() => failed ? setAttempt((value) => value + 1) : nearby ? onNearbyRetry?.() : session.current?.retry()}
           className="mr-3 mt-2 rounded-lg px-3 py-2 bg-electricCyan text-deepInk font-bold focus-visible:outline focus-visible:outline-electricCyan">Reintentar</button>}
         <button type="button" onClick={onGrid} className="mt-2 rounded-lg px-3 py-2 underline focus-visible:outline focus-visible:outline-electricCyan">Ver grilla</button>
       </div>}
@@ -81,6 +95,7 @@ export default function MapExplorer({ businesses, categoryId, search, onGrid }: 
         <button ref={closeButton} type="button" onClick={() => setSelected(null)} aria-label="Cerrar vista previa" className="float-right rounded-lg px-3 py-2 focus-visible:outline focus-visible:outline-electricCyan">Cerrar</button>
         <h2 className="text-lg font-bold">{selected.name}</h2>
         <p className="text-tealPulse">{selected.category_name}</p>
+        {formatDistance(selected.distance_meters) && <p className="text-sm text-electricCyan">{formatDistance(selected.distance_meters)}</p>}
         {selected.address && <p className="text-sm">{selected.address}</p>}
         <div className="flex flex-wrap gap-4">
           <Link href={`/emprendimientos/${encodeURIComponent(selected.slug)}`} className="rounded-lg px-3 py-2 underline focus-visible:outline focus-visible:outline-electricCyan">Ver historia</Link>
