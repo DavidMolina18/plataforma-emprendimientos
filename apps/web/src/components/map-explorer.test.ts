@@ -7,7 +7,7 @@ import { approvedContact, createViewportController, filterCatalog, mapFeatures, 
 import { createMapExplorerSession, safeMapImage } from './map-explorer-map';
 import type { Business } from '../types/business';
 
-const row: MapBusiness = { id: 'one', name: 'One', slug: 'one', tagline: null, logo_url: null, cover_url: null,
+const row: MapBusiness = { id: 'one', name: 'One', slug: 'one', tagline: null, logo_image: null, cover_image: null,
   modality: 'PHYSICAL', address: null, delivery_zones: [], category_id: 'category', category_name: 'Food', category_slug: 'food', lng: 0, lat: 0 };
 const bounds = { minLng: -76, minLat: 5, maxLng: -75, maxLat: 7 };
 const filters: DiscoveryFilters = { categoryId: null, search: '' };
@@ -71,7 +71,7 @@ test('spatial client encodes exact query, public envelope and cancellation', asy
 
 test('boundary rejects malformed, error and invalid coordinate responses; empty is valid', async () => {
   for (const body of [null, {}, { success: false, data: [] }, { success: true, data: null },
-    { success: true, data: [{ ...row, logo_url: undefined }] }, { success: true, data: [{ ...row, lat: 91 }] }]) {
+    { success: true, data: [{ ...row, logo_image: undefined }] }, { success: true, data: [{ ...row, lat: 91 }] }]) {
     await assert.rejects(fetchMapBusinesses(bounds, filters, new AbortController().signal, async () => Response.json(body)));
   }
   await assert.rejects(fetchMapBusinesses(bounds, filters, new AbortController().signal, async () => Response.json({}, { status: 500 })), /500/);
@@ -244,13 +244,17 @@ test('browser adapter uses native clustering, unclustered DOM selection, source 
     native!.emit('load');
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(sources[0].cluster, true);
-    assert.equal(layers.length, 2);
+    assert.equal(layers.length, 1);
+    assert.equal(layers[0].type, 'circle');
     assert.deepEqual(data.features.map((feature) => feature.id), ['one', 'two']);
     features = [data.features[0], data.features[0], { geometry: { type: 'Point', coordinates: [0, 0] }, properties: { cluster_id: 7, point_count: 3 } }];
     native!.emit('sourcedata');
     assert.equal(elements.length, 2);
     assert.equal(elements[0].style.width, '40px');
     assert.equal(elements[0].attrs['aria-label'], 'Ver One');
+    assert.equal(elements[1].textContent, '3');
+    assert.equal(elements[1].attrs['aria-label'], 'Ampliar grupo de 3 emprendimientos');
+    assert.equal(elements[1].style.color, '#08111b');
     elements[0].onclick?.({ stopPropagation() {} });
     assert.equal((selected as MapBusiness | null)?.id, 'one');
     elements[1].onclick?.({ stopPropagation() {} });
@@ -259,13 +263,25 @@ test('browser adapter uses native clustering, unclustered DOM selection, source 
     assert.equal(camera[0].duration, 0);
     native!.emit('render');
     assert.equal(elements.length, 2);
+    const retained = elements[1];
+    features = [data.features[0], { geometry: { type: 'Point', coordinates: [1, 2] },
+      properties: { cluster_id: 7, point_count: 12 } }];
+    native!.emit('sourcedata');
+    assert.equal(elements.length, 2);
+    assert.equal(elements[1], retained);
+    assert.equal(retained.textContent, '12');
+    assert.equal(retained.attrs['aria-label'], 'Ampliar grupo de 12 emprendimientos');
+    retained.onclick?.({ stopPropagation() {} });
+    await Promise.resolve();
+    assert.deepEqual(camera[1].center, [1, 2]);
+    assert.equal(camera[1].zoom, 15);
     let finishExpansion: (zoom: number) => void = () => {};
     expansion = new Promise((resolve) => { finishExpansion = resolve; });
     elements[1].onclick?.({ stopPropagation() {} });
     session.setFilters({ categoryId: 'different', search: 'new' });
     finishExpansion(18);
     await Promise.resolve();
-    assert.equal(camera.length, 1);
+    assert.equal(camera.length, 2);
     assert.equal(states.at(-1)?.loading, true);
     assert.equal(data.features.length, 0);
     assert.equal(markerRemovals, 2);

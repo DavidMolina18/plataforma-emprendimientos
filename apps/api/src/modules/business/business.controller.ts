@@ -153,6 +153,21 @@ export const getMap = asyncHandler(async (req: Request, res: Response): Promise<
   res.status(200).json({ success: true, data: data ?? [] });
 });
 
+/** Log original database failures before the detail handler converts them. */
+async function detailQuery<T extends { error: unknown }>(query: PromiseLike<T>): Promise<T> {
+  let result: T;
+  try {
+    result = await query;
+  } catch (error) {
+    console.error('[GET /businesses/:slug] Error detallado:', error);
+    throw error;
+  }
+  if (result.error) {
+    console.error('[GET /businesses/:slug] Error detallado:', result.error);
+  }
+  return result;
+}
+
 /**
  * GET /api/v1/businesses/:slug
  *
@@ -166,47 +181,49 @@ export const getBySlug = asyncHandler(async (req: Request, res: Response): Promi
   const { slug } = req.params as { slug: string };
   const supabase = getSupabaseDbAdmin();
 
-  const { data: business, error } = await supabase
+  const { data: business, error } = await detailQuery(supabase
     .from('businesses')
-    .select('*, category:categories(*)')
+    .select('id,name,slug,tagline,story,whatsapp,category_id,logo_image,cover_image,views_count,status,created_at,updated_at,address,instagram_url,latitude,longitude,modality,delivery_zones,category:categories(id,name,slug)')
     .eq('slug', slug)
     .eq('status', 'APPROVED')
-    .maybeSingle();
+    .maybeSingle());
 
   if (error) throw ApiError.internal(error.message);
   if (!business) throw ApiError.notFound('Business not found');
 
-  const gallery = await supabase.rpc('public_business_gallery', { target_business: business.id });
+  const gallery = await detailQuery(supabase.rpc('public_business_gallery', { target_business: business.id }));
   if (gallery.error) throw featureError(gallery.error);
   if (gallery.data === null) throw ApiError.notFound('Business not found');
 
   // supabase-js cannot express SQL-only increments in a plain update; the
   // RPC executes the atomic `views_count = coalesce(views_count, 0) + 1`.
-  const rpc = await (
-    supabase.rpc as unknown as (
-      fn: string,
-      args?: Record<string, unknown>,
-    ) => PromiseLike<{ data: unknown; error: { message: string; code: string | null } | null }>
-  )('increment_business_views', { target_slug: slug });
+  let viewsCount = business.views_count;
+  try {
+    const rpc = await (
+      supabase.rpc as unknown as (
+        fn: string,
+        args?: Record<string, unknown>,
+      ) => PromiseLike<{ data: unknown; error: { message: string; code: string | null } | null }>
+    )('increment_business_views', { target_slug: slug });
 
-  if (rpc.error && rpc.error.code === 'PGRST202') {
-    // Function not found: migration not applied yet. Fall back to a single
-    // read-modify-write update. Acceptably safe for a view counter.
-    const { error: updateError } = await supabase
-      .from('businesses')
-      .update({ views_count: (business.views_count ?? 0) + 1 })
-      .eq('slug', slug);
-
-    if (updateError) throw ApiError.internal(updateError.message);
-  } else if (rpc.error) {
-    throw ApiError.internal(rpc.error.message);
+    if (rpc.error?.code === 'PGRST202') {
+      // Missing RPC: retain the existing non-atomic compatibility fallback.
+      const { error: updateError } = await supabase
+        .from('businesses')
+        .update({ views_count: (business.views_count ?? 0) + 1 })
+        .eq('slug', slug);
+      if (!updateError) viewsCount = (business.views_count ?? 0) + 1;
+    } else if (!rpc.error) {
+      viewsCount = (business.views_count ?? 0) + 1;
+    }
+  } catch {
+    // Optional analytics must not prevent an approved detail from being read.
   }
 
-  // Reflect the post-increment count; both increment paths have either been
-  // executed atomically (RPC) or written explicitly (fallback).
+  // Report an increment only when the write acknowledged success.
   res.status(200).json({
     success: true,
-    data: { ...business, views_count: (business.views_count ?? 0) + 1, gallery: gallery.data },
+    data: { ...business, views_count: viewsCount, gallery: gallery.data },
   });
 });
 

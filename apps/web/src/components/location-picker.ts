@@ -3,7 +3,7 @@ import type { Map, Marker } from 'maplibre-gl';
 export type LocationValue = { latitude: number | null; longitude: number | null; address: string };
 export const EMPTY_LOCATION: LocationValue = { latitude: null, longitude: null, address: '' };
 export const MEDELLIN: [number, number] = [-75.5812, 6.2442];
-export const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+export { MAP_STYLE } from './map-style';
 
 export function hasCoordinates(value: LocationValue): value is LocationValue & { latitude: number; longitude: number } {
   return typeof value.latitude === 'number' && Number.isFinite(value.latitude) && Math.abs(value.latitude) <= 90
@@ -62,9 +62,9 @@ export function createPhotonSearch(publish: (state: SearchState) => void, send: 
   };
 }
 
-/** All map input paths share the controlled value; fallback center is never emitted. */
+/** All input paths share the controlled value; a shared mounting lifecycle may own map removal. */
 export function bindLocationMap(map: Map, makeMarker: () => Marker, initial: LocationValue,
-  emit: (value: LocationValue) => void, reducedMotion: () => boolean) {
+  emit: (value: LocationValue) => void, reducedMotion: () => boolean, removeMap = true) {
   let value = initial;
   let marker: Marker | undefined;
   const drag = () => {
@@ -106,7 +106,7 @@ export function bindLocationMap(map: Map, makeMarker: () => Marker, initial: Loc
       select({ latitude: Math.max(-90, Math.min(90, next.lat)), longitude: ((next.lng + 180) % 360 + 360) % 360 - 180, address: '' });
       return true;
     },
-    dispose() { map.off('click', click); marker?.off('dragend', drag); marker?.remove(); map.remove(); },
+    dispose() { map.off('click', click); marker?.off('dragend', drag); marker?.remove(); if (removeMap) map.remove(); },
   };
 }
 

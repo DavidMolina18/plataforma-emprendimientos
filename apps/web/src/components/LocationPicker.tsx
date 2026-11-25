@@ -3,6 +3,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { bindLocationMap, createPhotonSearch, hasCoordinates, MAP_STYLE, MEDELLIN, mountAsyncResource } from './location-picker';
 import type { LocationValue, SearchState } from './location-picker';
+import { mountSizedMap, type MapIssue } from './map-lifecycle';
 
 export function LocationPicker({ value, onChange }: { value: LocationValue; onChange: (value: LocationValue) => void }) {
   const id = useId();
@@ -13,7 +14,7 @@ export function LocationPicker({ value, onChange }: { value: LocationValue; onCh
   const search = useRef<ReturnType<typeof createPhotonSearch> | null>(null);
   const [query, setQuery] = useState('');
   const [state, setState] = useState<SearchState>({ status: 'idle', results: [] });
-  const [mapError, setMapError] = useState(false);
+  const [mapError, setMapError] = useState<MapIssue>(null);
   const [active, setActive] = useState(-1);
 
   useEffect(() => {
@@ -23,15 +24,11 @@ export function LocationPicker({ value, onChange }: { value: LocationValue; onCh
 
   useEffect(() => mountAsyncResource(() => import('maplibre-gl'), (gl) => {
     if (!container.current) return () => undefined;
-    const initial = current.current.value;
-    const map = new gl.Map({ container: container.current, style: MAP_STYLE,
-      center: hasCoordinates(initial) ? [initial.longitude, initial.latitude] : MEDELLIN, zoom: 13,
-      attributionControl: {} });
-    try {
-      const failed = () => setMapError(true);
-      const loaded = () => { setMapError(false); map.resize(); };
-      map.on('error', failed);
-      map.on('load', loaded);
+    return mountSizedMap(container.current, gl, {
+      style: MAP_STYLE, center: MEDELLIN, zoom: 13, attributionControl: {},
+    }, (map) => {
+      const initial = current.current.value;
+      if (hasCoordinates(initial)) map.jumpTo({ center: [initial.longitude, initial.latitude] });
       const controller = bindLocationMap(map, () => {
         const element = document.createElement('div');
         element.className = 'location-marker';
@@ -43,24 +40,14 @@ export function LocationPicker({ value, onChange }: { value: LocationValue; onCh
         });
         element.appendChild(document.createElement('span'));
         return new gl.Marker({ element, draggable: true });
-      }, initial, (next) => current.current.onChange(next), () => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      }, initial, (next) => current.current.onChange(next), () => window.matchMedia('(prefers-reduced-motion: reduce)').matches, false);
       binding.current = controller;
-      const resize = () => map.resize();
-      const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
-      observer?.observe(container.current);
-      window.addEventListener('resize', resize);
-      const frame = requestAnimationFrame(resize);
       return () => {
-        cancelAnimationFrame(frame);
-        observer?.disconnect();
-        window.removeEventListener('resize', resize);
-        map.off('error', failed);
-        map.off('load', loaded);
         binding.current = null;
         controller.dispose();
       };
-    } catch (error) { map.remove(); throw error; }
-  }, () => setMapError(true)), []);
+    }, setMapError);
+  }, () => setMapError('operational')), []);
 
   useEffect(() => {
     binding.current?.sync(value);
@@ -106,7 +93,10 @@ export function LocationPicker({ value, onChange }: { value: LocationValue; onCh
         <button type="button" onClick={() => select(result)} className={`w-full text-left p-2 rounded-lg text-sm ${active === index ? 'bg-slateVeil text-electricCyan' : 'text-luminous hover:bg-slateVeil'}`}>{result.address}</button>
       </li>)}
     </ul>
-    {mapError && <p role="alert" className="text-sm text-amber-300">El mapa no está disponible. Puedes buscar o editar la dirección sin perder los demás datos.</p>}
+    {mapError && <p role="alert" className="text-sm text-amber-300">{mapError === 'webgl'
+      ? 'El mapa no está disponible porque no se pudo iniciar WebGL. Puedes buscar o editar la dirección.'
+      : mapError === 'resource' ? 'Algunos recursos del mapa no pudieron cargar. Puedes seguir seleccionando tu ubicación.'
+        : 'Ocurrió un problema al iniciar el mapa. Puedes buscar o editar la dirección sin perder los demás datos.'}</p>}
     <div ref={container} aria-label="Mapa para seleccionar ubicación" className="h-72 w-full rounded-lg overflow-hidden" />
     <label htmlFor={`${id}-address`} className="block text-sm text-mist">Dirección seleccionada</label>
     <input id={`${id}-address`} value={value.address} maxLength={255} onChange={(event) => onChange({ ...value, address: event.target.value })}

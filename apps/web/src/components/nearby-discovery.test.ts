@@ -209,7 +209,7 @@ test('nearby map accepts pre-load rows and owns source, camera, circle and user 
   try {
     let requests = 0;
     const states: ExplorerState[] = [];
-    session = createMapExplorerSession({} as HTMLElement, harness.library, query, { publish: (state) => states.push(state),
+    session = createMapExplorerSession({ clientWidth: 100, clientHeight: 100 } as HTMLElement, harness.library, query, { publish: (state) => states.push(state),
       select() {}, failure() { assert.fail('unexpected failure'); }, request: async () => { requests++; return []; } }, nearbyInput());
     const map = harness.native[0];
     assert.equal(states.at(-1)?.rows[0].id, 'one');
@@ -255,7 +255,7 @@ test('switching source owner aborts viewport requests and rejects late success/e
   try {
     const pending: { signal: AbortSignal; resolve(rows: MapBusiness[]): void; reject(error: Error): void }[] = [];
     const states: ExplorerState[] = [];
-    session = createMapExplorerSession({} as HTMLElement, harness.library, query, {
+    session = createMapExplorerSession({ clientWidth: 100, clientHeight: 100 } as HTMLElement, harness.library, query, {
       publish: (state) => states.push(state), select() {}, failure() { assert.fail('unexpected failure'); },
       request: (_bounds, _filters, signal) => new Promise((resolve, reject) => pending.push({ signal, resolve, reject })),
     });

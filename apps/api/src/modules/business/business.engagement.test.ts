@@ -53,7 +53,14 @@ const database = {
         });
         if (call.limit) rows = rows.slice(0, call.limit);
         if (call.projection && call.projection !== '*' && !call.projection.includes('*')) {
-          rows = rows.map((row) => Object.fromEntries(call.projection.split(',').map((key: string) => [key, row[key]])));
+          rows = rows.map((row) => Object.fromEntries(call.projection.split(/,(?![^()]*\))/).map((key: string) => {
+            if (key === 'category:categories(id,name,slug)') {
+              return ['category', row.category ? {
+                id: row.category.id, name: row.category.name, slug: row.category.slug,
+              } : null];
+            }
+            return [key, row[key]];
+          })));
         }
         return { data: single ? rows[0] ?? null : rows, error: null };
       },
@@ -126,7 +133,7 @@ const { businessRouter } = require('./business.routes') as typeof import('./busi
 const { createClickLimiter } = require('./business.analytics') as typeof import('./business.analytics');
 const app = express();
 app.use(express.json());
-app.use('/businesses', businessRouter);
+app.use(['/businesses', '/api/v1/businesses'], businessRouter);
 app.use(((error, _req, res, _next) => {
   res.status(error.statusCode ?? 500).json({ success: false, error: error.message });
 }) as ErrorRequestHandler);
@@ -151,7 +158,8 @@ async function request(path: string, method = 'GET', token?: string, body?: Body
   if (!server.listening) await new Promise<void>((resolve) => server.once('listening', resolve));
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   if (typeof body === 'string') headers['Content-Type'] = 'application/json';
-  return fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/businesses${path}`, { method, headers, body });
+  const route = path.startsWith('/api/v1/') ? path : `/businesses${path}`;
+  return fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${route}`, { method, headers, body });
 }
 
 const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
@@ -280,7 +288,109 @@ test('analytics reports empty/zero data honestly, isolates owners and fails on m
   }
 });
 
+test('seed detail returns HTTP 200 and safe data without error diagnostics', async (t) => {
+  const diagnostic = t.mock.method(console, 'error', () => {});
+  businesses[0].slug = 'seed-tostaduria-nebula';
+  businesses[0].name = 'Nebula';
+  image();
+  const response = await request('/api/v1/businesses/seed-tostaduria-nebula');
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.success, true);
+  assert.equal(payload.data.id, businessId);
+  assert.equal(payload.data.slug, 'seed-tostaduria-nebula');
+  assert.equal(payload.data.name, 'Nebula');
+  assert.equal(payload.data.views_count, 10);
+  assert.deepEqual(payload.data.gallery, [{
+    id: imageId, image_url: 'https://images.example/product.png', caption: null, display_order: 0,
+  }]);
+  assert.equal(payload.data.owner_id, undefined);
+  assert.equal(diagnostic.mock.callCount(), 0);
+});
+
+for (const stage of ['select', 'gallery'] as const) {
+  for (const mode of ['returned', 'rejected'] as const) {
+    test(`detail logs the original ${mode} ${stage} failure exactly once`, async (t) => {
+      const diagnostic = t.mock.method(console, 'error', () => {});
+      const original = {
+        code: '42703',
+        message: `${stage} unavailable`,
+        details: 'original database details',
+        hint: 'original database hint',
+      };
+      const originalFrom = database.from;
+      const originalRpc = database.rpc;
+      businesses[0].slug = 'seed-tostaduria-nebula';
+      try {
+        if (mode === 'returned') {
+          failure = stage === 'select'
+            ? { table: 'businesses', operation: 'select', error: original }
+            : { rpc: 'public_business_gallery', error: original };
+        } else if (stage === 'select') {
+          database.from = (table) => {
+            const query = originalFrom(table);
+            query.maybeSingle = async () => { throw original; };
+            return query;
+          };
+        } else {
+          database.rpc = async (name, args) => {
+            if (name === 'public_business_gallery') throw original;
+            return originalRpc(name, args);
+          };
+        }
+        const response = await request('/api/v1/businesses/seed-tostaduria-nebula');
+        assert.equal(response.status, 500);
+        const expectedMessage = mode === 'returned' && stage === 'gallery'
+          ? 'WhatsApp/gallery migration 0002 is required' : original.message;
+        assert.deepEqual(await response.json(), { success: false, error: expectedMessage });
+        assert.equal(diagnostic.mock.callCount(), 1);
+        const args = diagnostic.mock.calls[0].arguments;
+        assert.equal(args.length, 2);
+        assert.equal(args[0], '[GET /businesses/:slug] Error detallado:');
+        assert.strictEqual(args[1], original);
+        assert.equal(calls.some((call) => call.rpc === 'increment_business_views'), false);
+        if (stage === 'select') assert.equal(calls.some((call) => call.rpc), false);
+      } finally {
+        database.from = originalFrom;
+        database.rpc = originalRpc;
+      }
+    });
+  }
+}
+
+test('missing detail and null public gallery remain 404 without diagnostics', async (t) => {
+  const diagnostic = t.mock.method(console, 'error', () => {});
+  const originalRpc = database.rpc;
+  try {
+    let response = await request('/unknown');
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { success: false, error: 'Business not found' });
+    database.rpc = async (name, args) => name === 'public_business_gallery'
+      ? { data: null, error: null } : originalRpc(name, args);
+    response = await request('/example');
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { success: false, error: 'Business not found' });
+    assert.equal(calls.some((call) => call.rpc === 'increment_business_views'), false);
+    assert.equal(diagnostic.mock.callCount(), 0);
+  } finally {
+    database.rpc = originalRpc;
+  }
+});
+
+test('valid detail survives a returned view increment failure without inflating the count', async (t) => {
+  const diagnostic = t.mock.method(console, 'error', () => {});
+  failure = { rpc: 'increment_business_views', error: { code: 'XX000', message: 'counter unavailable' } };
+  const response = await request('/example');
+  assert.equal(response.status, 200);
+  const { data } = await response.json();
+  assert.equal(data.views_count, 9);
+  assert.deepEqual(data.gallery, []);
+  assert.equal(diagnostic.mock.callCount(), 0);
+});
+
 test('approved detail includes safe ordered gallery and preserves view increment', async () => {
+  businesses[0].location = 'private raw geography';
+  businesses[0].category = { id: otherId, name: 'Food', slug: 'food', private_field: 'hidden' };
   image({ display_order: 4 });
   image({ id: otherId, display_order: 0 });
   const response = await request('/example');
@@ -290,6 +400,12 @@ test('approved detail includes safe ordered gallery and preserves view increment
   assert.deepEqual(data.gallery.map((row: Row) => row.id), [otherId, imageId]);
   assert.equal(JSON.stringify(data.gallery).includes('storage_path'), false);
   assert.equal(data.total_whatsapp_clicks, undefined);
+  assert.equal(data.owner_id, undefined);
+  assert.equal(data.location, undefined);
+  assert.deepEqual(data.category, { id: otherId, name: 'Food', slug: 'food' });
+  const selected = calls.find((call) => call.table === 'businesses');
+  assert.equal(selected?.projection, 'id,name,slug,tagline,story,whatsapp,category_id,logo_image,cover_image,views_count,status,created_at,updated_at,address,instagram_url,latitude,longitude,modality,delivery_zones,category:categories(id,name,slug)');
+  assert.deepEqual(selected?.filters, { slug: 'example', status: 'APPROVED' });
   assert.equal(calls.some((call) => call.rpc === 'increment_business_views'), true);
   for (const status of ['PENDING', 'REJECTED']) {
     businesses[0].status = status;
@@ -298,6 +414,84 @@ test('approved detail includes safe ordered gallery and preserves view increment
     assert.equal(calls.some((call) => call.rpc), false);
   }
   assert.equal((await request('/unknown')).status, 404);
+});
+
+test('detail survives rejected view RPC and returned or rejected fallback errors', async (t) => {
+  const diagnostic = t.mock.method(console, 'error', () => {});
+  const originalRpc = database.rpc;
+  const originalFrom = database.from;
+  try {
+    database.rpc = async (name, args) => {
+      if (name === 'increment_business_views') throw new Error('counter transport');
+      return originalRpc(name, args);
+    };
+    let response = await request('/example');
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.views_count, 9);
+
+    database.rpc = async (name, args) => name === 'increment_business_views'
+      ? { data: null, error: { code: 'PGRST202', message: 'missing counter RPC' } }
+      : originalRpc(name, args);
+    failure = { table: 'businesses', operation: 'update', error: { code: 'XX000', message: 'counter write' } };
+    response = await request('/example');
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.views_count, 9);
+    assert.equal(calls.some((call) => call.operation === 'update'), true);
+
+    failure = undefined;
+    database.from = (table) => {
+      const query = originalFrom(table);
+      const update = query.update;
+      query.update = (payload) => {
+        update(payload);
+        query.execute = async () => { throw new Error('counter update transport'); };
+        return query;
+      };
+      return query;
+    };
+    response = await request('/example');
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.views_count, 9);
+
+    database.from = originalFrom;
+    response = await request('/example');
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.views_count, 10);
+    assert.equal(businesses[0].views_count, 10);
+    assert.equal(diagnostic.mock.callCount(), 0);
+  } finally {
+    database.rpc = originalRpc;
+    database.from = originalFrom;
+  }
+});
+
+test('failed increment preserves a nullable count and successful RPC increments zero', async () => {
+  businesses[0].views_count = null;
+  failure = { rpc: 'increment_business_views', error: { code: 'XX000', message: 'counter unavailable' } };
+  let response = await request('/example');
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).data.views_count, null);
+  failure = undefined;
+  response = await request('/example');
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).data.views_count, 1);
+});
+
+test('detail select and gallery failures remain explicit outside optional counter handling', async () => {
+  failure = { table: 'businesses', operation: 'select', error: { code: 'XX000', message: 'detail select failed' } };
+  let response = await request('/example');
+  assert.equal(response.status, 500);
+  assert.match((await response.json()).error, /detail select failed/);
+  assert.equal(calls.some((call) => call.rpc), false);
+  failure = { rpc: 'public_business_gallery', error: { code: 'XX000', message: 'gallery unavailable' } };
+  response = await request('/example');
+  assert.equal(response.status, 500);
+  assert.equal(calls.some((call) => call.rpc === 'increment_business_views'), false);
+  failure = undefined;
+  throwRpc = true;
+  response = await request('/example');
+  assert.equal(response.status, 500);
+  assert.equal(calls.some((call) => call.rpc === 'increment_business_views'), false);
 });
 
 test('public gallery missing migration or approval race fails, never fabricates an empty gallery', async () => {

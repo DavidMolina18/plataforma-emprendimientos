@@ -45,7 +45,7 @@ export function nearbyMapRows(rows: Business[]): MapBusiness[] {
   return rows.map((input) => {
     const row = businessSchema.parse(input);
     return { id: row.id, name: row.name, slug: row.slug, tagline: row.tagline,
-      logo_url: row.logo_image, cover_url: row.cover_image, modality: row.modality,
+      logo_image: row.logo_image, cover_image: row.cover_image, modality: row.modality,
       address: row.address ?? null, delivery_zones: row.delivery_zones ?? [],
       category_id: row.category_id, category_name: row.category.name, category_slug: row.category.slug,
       lat: row.latitude, lng: row.longitude, distance_meters: row.distance_meters };

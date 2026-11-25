@@ -98,26 +98,19 @@ export async function fetchApprovedBusinesses(categoryId?: string): Promise<Busi
   }
 }
 
-export async function fetchBusinessBySlug(slug: string): Promise<Business | null> {
-  try {
-    const response = await fetch(`${API_BASE}/businesses/${encodeURIComponent(slug)}`, {
-      next: { revalidate: 15 },
-      headers: {
-        Accept: 'application/json',
-      },
-    });
-
-    if (!response.ok) {
-      if (response.status === 404) return null;
-      throw new Error(`Failed to fetch business ${slug}: ${response.status}`);
-    }
-
-    const json = (await response.json()) as ApiResponse<Business>;
-    return json.data ?? null;
-  } catch (error) {
-    console.error(`Error in fetchBusinessBySlug(${slug}):`, error);
-    return null;
-  }
+export async function fetchBusinessBySlug(slug: string, send: typeof fetch = fetch): Promise<Business | null> {
+  const response = await send(`${API_BASE}/businesses/${encodeURIComponent(slug)}`, {
+    next: { revalidate: 15 },
+    headers: { Accept: 'application/json' },
+  });
+  // Only the API's actual absence response may select the route's not-found UI.
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Failed to fetch business: ${response.status}`);
+  const result = z.object({
+    success: z.literal(true), data: publicBusinessSchema,
+  }).safeParse(await response.json().catch(() => null));
+  if (!result.success) throw new Error('Invalid business detail response');
+  return result.data.data;
 }
 
 export function fetchMyBusiness(token: string, signal?: AbortSignal): Promise<Business | null> {
@@ -127,6 +120,10 @@ export function fetchMyBusiness(token: string, signal?: AbortSignal): Promise<Bu
 const galleryImageSchema = z.object({
   id: z.string().uuid(), image_url: z.string().url(), caption: z.string().max(200).nullable(),
   display_order: z.number().int().min(0).max(4),
+});
+const publicBusinessSchema = moderationBusinessSchema.omit({ owner_id: true }).extend({
+  status: z.literal('APPROVED'),
+  gallery: z.array(galleryImageSchema).max(5).nullish().transform((gallery) => gallery ?? []),
 });
 const analyticsSchema = z.object({
   views_count: z.number().finite().nonnegative(),

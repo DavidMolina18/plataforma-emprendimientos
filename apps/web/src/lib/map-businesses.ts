@@ -1,15 +1,23 @@
 import { z } from 'zod';
 import { API_BASE } from './api';
 
-export const mapBusinessSchema = z.object({
+export const mapBusinessSchema = z.preprocess((input) => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+  // Preserve legacy RPC aliases at the boundary; canonical values (including null) win.
+  return {
+    ...input,
+    logo_image: 'logo_image' in input ? input.logo_image : 'logo_url' in input ? input.logo_url : undefined,
+    cover_image: 'cover_image' in input ? input.cover_image : 'cover_url' in input ? input.cover_url : undefined,
+  };
+}, z.object({
   distance_meters: z.number().finite().nonnegative().nullable().optional(),
   id: z.string(), name: z.string(), slug: z.string(), tagline: z.string().nullable(),
-  logo_url: z.string().nullable(), cover_url: z.string().nullable(),
+  logo_image: z.string().nullable(), cover_image: z.string().nullable(),
   modality: z.enum(['PHYSICAL', 'HYBRID', 'ONLINE']), address: z.string().nullable(),
   delivery_zones: z.array(z.string()), category_id: z.string(),
   category_name: z.string(), category_slug: z.string(),
   lng: z.number().finite().min(-180).max(180), lat: z.number().finite().min(-90).max(90),
-});
+}));
 
 export type MapBusiness = z.infer<typeof mapBusinessSchema>;
 export interface MapBounds { minLng: number; minLat: number; maxLng: number; maxLat: number }

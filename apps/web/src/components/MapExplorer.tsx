@@ -11,6 +11,7 @@ import type { NearbyState } from './nearby-discovery';
 import { nearbyMapRows } from '../lib/nearby-businesses';
 import { formatDistance } from '../lib/formatDistance';
 import type { NearbyMapInput } from './nearby-map';
+import type { MapIssue } from './map-lifecycle';
 
 interface Props { businesses: Business[]; nearby?: NearbyState | null; categoryId: string | null; search: string; onGrid(): void; onNearbyRetry?(): void }
 
@@ -25,6 +26,7 @@ export default function MapExplorer({ businesses, nearby = null, categoryId, sea
   const latestNearby = useRef(nearbyInput);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [mapIssue, setMapIssue] = useState<MapIssue>(null);
   const [state, setState] = useState<ExplorerState>({ rows: [], loading: true, error: null });
   const [selected, setSelected] = useState<MapBusiness | null>(null);
   const [railOpen, setRailOpen] = useState(true);
@@ -48,12 +50,14 @@ export default function MapExplorer({ businesses, nearby = null, categoryId, sea
     let disposed = false;
     let current: ReturnType<typeof createMapExplorerSession> | null = null;
     setFailed(false);
+    setMapIssue(null);
     setState({ rows: [], loading: true, error: null });
-    const fail = () => { if (!disposed) { setFailed(true); setSelected(null); current?.dispose(); } };
+    const fail = () => { if (!disposed) { setFailed(true); setSelected(null); } };
     void import('maplibre-gl').then((library) => {
       if (disposed || !container.current) return;
       current = createMapExplorerSession(container.current, library, filters.current, {
         failure: fail,
+        status: (issue) => { if (!disposed) setMapIssue(issue); },
         publish(next) {
           if (disposed) return;
           setState(next);
@@ -66,7 +70,7 @@ export default function MapExplorer({ businesses, nearby = null, categoryId, sea
         },
       }, latestNearby.current);
       session.current = current;
-    }).catch(fail);
+    }).catch(() => { if (!disposed) setMapIssue('operational'); });
     return () => { disposed = true; current?.dispose(); if (session.current === current) session.current = null; };
   }, [attempt]);
 
@@ -80,17 +84,18 @@ export default function MapExplorer({ businesses, nearby = null, categoryId, sea
 
   return <div data-map-explorer="viewport" className="h-[calc(100vh-220px)] min-h-[560px] rounded-2xl overflow-hidden border border-slateVeil/40 relative bg-carbon">
       <div ref={container} role="region" aria-label="Mapa de emprendimientos" className="absolute inset-0 [&_.maplibregl-ctrl-group]:!bg-carbon [&_.maplibregl-ctrl-icon]:invert" />
-      {!selected && (state.loading || state.error || failed || mapFeatures(state.rows).features.length === 0) && <div data-map-explorer="status" className={`absolute left-3 top-3 right-16 z-10 max-w-sm overflow-y-auto rounded-xl bg-carbon/95 p-3 text-sm text-luminous shadow-lg ${railOpen ? 'max-h-[calc(100%-208px)] sm:max-h-[calc(100%-192px)]' : 'max-h-[calc(100%-124px)] sm:max-h-[calc(100%-108px)]'}`}>
-        {failed ? <p role="alert">El mapa no está disponible en este navegador o no pudo cargar.</p>
+      {!selected && (state.loading || state.error || failed || mapIssue || mapFeatures(state.rows).features.length === 0) && <div data-map-explorer="status" className={`absolute left-3 top-3 right-16 z-10 max-w-sm overflow-y-auto rounded-xl bg-carbon/95 p-3 text-sm text-luminous shadow-lg ${railOpen ? 'max-h-[calc(100%-208px)] sm:max-h-[calc(100%-192px)]' : 'max-h-[calc(100%-124px)] sm:max-h-[calc(100%-108px)]'}`}>
+        {failed ? <p role="alert">El mapa no está disponible porque no se pudo iniciar WebGL.</p>
+          : mapIssue ? <p role="alert">{mapIssue === 'resource' ? 'Algunos recursos del mapa no pudieron cargar. Puedes seguir explorando.' : 'Ocurrió un problema al iniciar el mapa. Intenta de nuevo.'}</p>
           : state.error ? <p role="alert">{state.error}</p>
             : state.loading ? <p role="status">Explorando zona...</p>
               : <p role="status">No hay emprendimientos ubicados en esta zona con estos filtros.</p>}
-        {(failed || state.error) && <button type="button" onClick={() => failed ? setAttempt((value) => value + 1) : nearby ? onNearbyRetry?.() : session.current?.retry()}
+        {(failed || mapIssue === 'operational' || state.error) && <button type="button" onClick={() => failed || mapIssue === 'operational' ? setAttempt((value) => value + 1) : nearby ? onNearbyRetry?.() : session.current?.retry()}
           className="mr-3 mt-2 rounded-lg px-3 py-2 bg-electricCyan text-deepInk font-bold focus-visible:outline focus-visible:outline-electricCyan">Reintentar</button>}
         <button type="button" onClick={onGrid} className="mt-2 rounded-lg px-3 py-2 underline focus-visible:outline focus-visible:outline-electricCyan">Ver grilla</button>
       </div>}
     {selected && <article data-map-explorer="preview" aria-label={`Vista previa de ${selected.name}`} className={`absolute left-3 top-3 right-16 z-10 max-w-sm overflow-y-auto rounded-2xl border border-slateVeil bg-carbon/95 backdrop-blur-md text-luminous shadow-xl ${railOpen ? 'bottom-[196px] sm:bottom-[180px]' : 'bottom-28 sm:bottom-24'}`}>
-      {safeMapImage(selected.cover_url) && <img src={safeMapImage(selected.cover_url)!} alt={`Portada de ${selected.name}`} className="h-24 w-full object-cover sm:h-28" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+      {safeMapImage(selected.cover_image) && <img src={safeMapImage(selected.cover_image)!} alt={`Portada de ${selected.name}`} className="h-24 w-full object-cover sm:h-28" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
       <div className="space-y-2 p-3 sm:p-4">
         <button ref={closeButton} type="button" onClick={() => setSelected(null)} aria-label="Cerrar vista previa" className="float-right rounded-lg px-3 py-2 focus-visible:outline focus-visible:outline-electricCyan">Cerrar</button>
         <h2 className="text-lg font-bold">{selected.name}</h2>

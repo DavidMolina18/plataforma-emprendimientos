@@ -2,9 +2,10 @@ import type { GeoJSONSource, Map as NativeMap, Marker } from 'maplibre-gl';
 import type { DiscoveryFilters, MapBusiness, fetchMapBusinesses } from '../lib/map-businesses';
 import { createViewportController, mapFeatures, reconcileMarkers, visibleMarkerTargets, type ExplorerState, type MarkerTarget } from './map-explorer';
 import { radiusCircle, type NearbyMapInput } from './nearby-map';
+import { mountSizedMap, type MapIssue } from './map-lifecycle';
+import { MAP_STYLE } from './map-style';
 
 const SOURCE = 'discovery-businesses';
-const STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 
 export function safeMapImage(value: string | null): string | null {
   if (!value) return null;
@@ -15,7 +16,7 @@ export function safeMapImage(value: string | null): string | null {
 /** Browser adapter; injected native library keeps module evaluation server-safe. */
 export function createMapExplorerSession(
   container: HTMLElement, library: typeof import('maplibre-gl'), initialFilters: DiscoveryFilters,
-  callbacks: { publish(state: ExplorerState): void; select(row: MapBusiness): void; failure(): void; request?: typeof fetchMapBusinesses },
+  callbacks: { publish(state: ExplorerState): void; select(row: MapBusiness): void; failure(): void; status?(issue: MapIssue): void; request?: typeof fetchMapBusinesses },
   initialNearby: NearbyMapInput | null = null,
 ) {
   let map: NativeMap | undefined;
@@ -24,7 +25,7 @@ export function createMapExplorerSession(
   let revision = 0;
   let rows: MapBusiness[] = [];
   let filters = initialFilters;
-  let resize: ResizeObserver | undefined;
+  let unmountMap: (() => void) | undefined;
   let nearby = initialNearby;
   let userMarker: Marker | undefined;
   let radiusInstalled = false;
@@ -91,7 +92,7 @@ export function createMapExplorerSession(
       const current = revision;
       void source?.getClusterExpansionZoom(target.clusterId).then((zoom) => {
         if (!disposed && current === revision) map?.easeTo({ center: [target.lng, target.lat], zoom, duration: reduced() ? 0 : 450 });
-      }).catch(() => { if (!disposed && current === revision) callbacks.failure(); });
+      }).catch(() => { if (!disposed && current === revision) callbacks.status?.('resource'); });
     } else {
       const row = rows.find((item) => item.id === target.id);
       if (row) callbacks.select(row);
@@ -104,13 +105,14 @@ export function createMapExplorerSession(
     Object.assign(button.style, { width: '40px', height: '40px', borderRadius: '50%', cursor: 'pointer' });
     if (target.clusterId !== undefined) {
       button.setAttribute('aria-label', `Ampliar grupo de ${target.count} emprendimientos`);
-      button.style.background = 'transparent';
+      button.textContent = String(target.count);
+      Object.assign(button.style, { background: 'transparent', color: '#08111b', fontSize: '12px', fontWeight: '700' });
     } else {
       const row = rows.find((item) => item.id === target.id)!;
       button.setAttribute('aria-label', `Ver ${row.name}`);
       Object.assign(button.style, { background: '#151b24', border: '2px solid #33ddff', color: '#fff', overflow: 'hidden' });
       button.textContent = row.name.slice(0, 2);
-      const url = safeMapImage(row.logo_url);
+      const url = safeMapImage(row.logo_image);
       if (url) {
         const image = document.createElement('img');
         image.alt = '';
@@ -135,6 +137,13 @@ export function createMapExplorerSession(
     });
     reconcileMarkers(markers, targets, makeMarker, (marker, target, index) => {
       marker.setLngLat([target.lng, target.lat]);
+      const element = marker.getElement();
+      if (target.clusterId !== undefined) {
+        element.textContent = String(target.count);
+        element.setAttribute('aria-label', `Ampliar grupo de ${target.count} emprendimientos`);
+      }
+      // Retained cluster targets can change count, position and expansion destination.
+      element.onclick = (event) => { event.stopPropagation(); activate(target); };
       // Pixel offsets expose distinct colocated businesses without changing their coordinates.
       const peers = targets.filter((item) => item.id && item.lng === target.lng && item.lat === target.lat);
       const peerIndex = peers.findIndex((item) => item.key === target.key);
@@ -144,47 +153,43 @@ export function createMapExplorerSession(
   };
   const onLoad = () => {
     if (!map || disposed) return;
-    clearTimeout(loadTimeout);
     map.addSource(SOURCE, { type: 'geojson', data: mapFeatures(rows), cluster: true, clusterRadius: 50, clusterMaxZoom: 14 });
     map.addLayer({ id: 'discovery-clusters', type: 'circle', source: SOURCE, filter: ['has', 'point_count'],
       paint: { 'circle-color': '#33ddff', 'circle-radius': 22, 'circle-stroke-color': '#151b24', 'circle-stroke-width': 2 } });
-    map.addLayer({ id: 'discovery-count', type: 'symbol', source: SOURCE, filter: ['has', 'point_count'],
-      layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12 }, paint: { 'text-color': '#08111b' } });
     loaded = true;
     syncNearby();
     schedule(0);
   };
   const onMoveEnd = () => schedule();
-  const onError = () => { if (!disposed) callbacks.failure(); };
-  const loadTimeout = setTimeout(onError, 20000);
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     revision++;
-    clearTimeout(loadTimeout);
     controller.dispose();
-    resize?.disconnect();
     clearMarkers();
     clearNearby();
-    map?.off('load', onLoad);
-    map?.off('moveend', onMoveEnd);
-    map?.off('render', syncMarkers);
-    map?.off('sourcedata', syncMarkers);
-    map?.off('error', onError);
-    map?.remove();
+    unmountMap?.();
   };
-  try {
-    map = new library.Map({ container, style: STYLE, center: [-75.5812, 6.2442], zoom: 12.5, attributionControl: false });
+  unmountMap = mountSizedMap(container, library,
+    { style: MAP_STYLE, center: [-75.5812, 6.2442], zoom: 12.5, attributionControl: false }, (created) => {
+    map = created;
     map.addControl(new library.NavigationControl(), 'top-right');
     map.addControl(new library.AttributionControl({ compact: false }), 'bottom-right');
     map.on('load', onLoad);
     map.on('moveend', onMoveEnd);
     map.on('render', syncMarkers);
     map.on('sourcedata', syncMarkers);
-    map.on('error', onError);
-    resize = new ResizeObserver(() => map?.resize());
-    resize.observe(container);
-  } catch (error) { dispose(); throw error; }
+    return () => {
+      map?.off('load', onLoad);
+      map?.off('moveend', onMoveEnd);
+      map?.off('render', syncMarkers);
+      map?.off('sourcedata', syncMarkers);
+    };
+  }, (issue) => {
+    if (disposed) return;
+    if (issue === 'webgl') callbacks.failure();
+    else callbacks.status?.(issue);
+  });
   if (nearby) publish(nearby.state);
   return { dispose, retry: () => schedule(0), setFilters(next: DiscoveryFilters) { filters = next; schedule(); },
     setNearby(next: NearbyMapInput | null) {
