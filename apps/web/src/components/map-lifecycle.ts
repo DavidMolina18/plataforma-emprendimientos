@@ -14,14 +14,34 @@ export function mountSizedMap(
   let cleanup: (() => void) | undefined;
   let attempted = false;
   let disposed = false;
+  let frame: number | undefined;
+  const measurable = () => container.clientWidth > 0 && container.clientHeight > 0;
+  const cancelResize = () => {
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
+    frame = undefined;
+  };
+  const queueResize = () => {
+    if (disposed || !map || frame !== undefined) return;
+    // Construction can change host layout; measure again after the browser settles it.
+    frame = window.requestAnimationFrame(() => {
+      frame = undefined;
+      if (!disposed && map && measurable()) map.resize();
+    });
+  };
   const resourceError = () => { if (!disposed) report('resource'); };
   const recovered = () => { if (!disposed) report(null); };
-  const loaded = () => { if (!disposed) { map?.resize(); recovered(); } };
+  const loaded = () => { if (!disposed) { queueResize(); recovered(); } };
   const sizeChanged = () => {
-    if (disposed || !(container.clientWidth > 0 && container.clientHeight > 0)) return;
-    if (map) { map.resize(); return; }
+    if (disposed || !measurable()) return;
+    if (map) { queueResize(); return; }
     if (attempted) return;
     attempted = true;
+    try {
+      library.setWorkerUrl('/maplibre-gl-csp-worker.js');
+    } catch {
+      report('operational');
+      return;
+    }
     try {
       map = new library.Map({ ...options, container });
     } catch (error) {
@@ -34,7 +54,9 @@ export function mountSizedMap(
       map.on('load', loaded);
       map.on('idle', recovered);
       cleanup = setup(map);
+      queueResize();
     } catch {
+      cancelResize();
       map.off('error', resourceError);
       map.off('load', loaded);
       map.off('idle', recovered);
@@ -50,6 +72,7 @@ export function mountSizedMap(
   return () => {
     if (disposed) return;
     disposed = true;
+    cancelResize();
     observer?.disconnect();
     window.removeEventListener?.('resize', sizeChanged);
     cleanup?.();

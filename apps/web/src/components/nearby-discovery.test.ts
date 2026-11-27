@@ -190,10 +190,12 @@ function mapHarness() {
     resize() {}
     remove() { this.removed++; }
   }
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: { matchMedia: () => ({ matches: false }) } });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    matchMedia: () => ({ matches: false }), requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+  } });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => new Element() } });
   Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class { observe() {} disconnect() {} } });
-  return { native, markers, library: { Map: FakeMap, Marker: FakeMarker, NavigationControl: class {}, AttributionControl: class {} } as unknown as typeof import('maplibre-gl'),
+  return { native, markers, library: { setWorkerUrl() {}, Map: FakeMap, Marker: FakeMarker, NavigationControl: class {}, AttributionControl: class {} } as unknown as typeof import('maplibre-gl'),
     restore() { for (const [key, descriptor] of Object.entries(originals)) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key);
     } } };
@@ -213,6 +215,9 @@ test('nearby map accepts pre-load rows and owns source, camera, circle and user 
       select() {}, failure() { assert.fail('unexpected failure'); }, request: async () => { requests++; return []; } }, nearbyInput());
     const map = harness.native[0];
     assert.equal(states.at(-1)?.rows[0].id, 'one');
+    assert.equal(map.sources.size, 0, 'pre-load data must not install a source before style readiness');
+    assert.equal(map.layers.size, 0);
+    assert.equal(harness.markers.length, 0);
     map.emit('load'); await waitForTimer();
     assert.equal(requests, 0);
     assert.deepEqual(map.sources.get('discovery-businesses')?.data, { type: 'FeatureCollection', features: [{ type: 'Feature', id: 'one', properties: { id: 'one' }, geometry: { type: 'Point', coordinates: [0, 0] } }] });
@@ -229,7 +234,9 @@ test('nearby map accepts pre-load rows and owns source, camera, circle and user 
     assert.deepEqual(map.sources.get('nearby-radius')?.data, radiusCircle(query.location, null));
     const cameraCount = map.camera.length;
     session.setNearby(nearbyInput(null)); assert.equal(map.camera.length, cameraCount);
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: { matchMedia: () => ({ matches: true }) } });
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+      matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+    } });
     session.setNearby(nearbyInput(1)); assert.equal(map.camera.at(-1)?.duration, 0);
     session.retry(); session.setFilters({ categoryId: 'different', search: 'server-only' }); map.emit('moveend');
     await waitForTimer(); assert.equal(requests, 0);

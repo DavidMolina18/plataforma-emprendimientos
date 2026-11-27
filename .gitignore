@@ -9,3 +9,4 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 .vercel
+/apps/web/public/maplibre-gl-csp-worker.js

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { fetchMapBusinesses, mapBusinessSchema, mapQuery, normalizeMapBounds, type MapBusiness, type DiscoveryFilters } from '../lib/map-businesses';
 import { approvedContact, createViewportController, filterCatalog, mapFeatures, onlineBusinesses, visibleMarkerTargets, reconcileMarkers, type ExplorerState } from './map-explorer';
@@ -53,6 +54,17 @@ test('production JSX keeps preview and rail inside the fixed map with disjoint o
   assert.doesNotMatch(region('preview').getText(source), /opacity-15/);
   assert.match(region('preview').getText(source), />Ver historia<\/Link>/);
   assert.match(region('rail').getText(source), /w-44 shrink-0 sm:w-52/);
+});
+
+test('client map host has explicit full dimensions independent of library positioning and retains shared CSS', () => {
+  const source = readFileSync(new URL('./MapExplorer.tsx', import.meta.url), 'utf8');
+  const host = source.match(/<div ref=\{container\}[^>]+/);
+  assert.ok(host);
+  assert.match(host[0], /className="h-full w-full /);
+  assert.doesNotMatch(host[0], /absolute|inset-0|maplibregl-canvas/);
+  assert.match(source, /import 'maplibre-gl\/dist\/maplibre-gl.css'/);
+  const layout = readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8');
+  assert.match(layout, /import 'maplibre-gl\/dist\/maplibre-gl.css'/, 'picker keeps global library styling');
 });
 
 test('spatial client encodes exact query, public envelope and cancellation', async () => {
@@ -159,6 +171,70 @@ test('controller debounces, invalidates immediately on filters, guards late succ
   assert.equal(tick, undefined);
 });
 
+test('default scheduler preserves host timer receivers through reschedule, cancel and StrictMode cleanup/remount', async () => {
+  const originals = Object.fromEntries(['setTimeout', 'clearTimeout'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)!]));
+  type Timer = ReturnType<typeof setTimeout>;
+  const pending = new Map<Timer, { callback(): void; delay: number }>();
+  const cleared: Timer[] = [];
+  let nextId = 0;
+  const checkReceiver = (receiver: unknown) => {
+    if (receiver !== undefined && receiver !== globalThis) throw new TypeError('Illegal invocation');
+  };
+  Object.defineProperty(globalThis, 'setTimeout', { configurable: true, value: function (this: unknown, callback: () => void, delay: number) {
+    checkReceiver(this);
+    const id = ++nextId as unknown as Timer;
+    pending.set(id, { callback, delay });
+    return id;
+  } });
+  Object.defineProperty(globalThis, 'clearTimeout', { configurable: true, value: function (this: unknown, id: Timer) {
+    checkReceiver(this);
+    cleared.push(id);
+    pending.delete(id);
+  } });
+  try {
+    // Fresh evaluation captures the host spies even if the scheduler stores a bare timer function.
+    const source = readFileSync(new URL('./map-explorer.ts', import.meta.url), 'utf8');
+    const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const fresh = {} as typeof import('./map-explorer');
+    new Function('require', 'exports', compiled.outputText)(createRequire(import.meta.url), fresh);
+    const { createViewportController: create } = fresh;
+    const states: ExplorerState[] = [];
+    let requests = 0;
+    const request = async () => { requests++; return [row]; };
+    for (let mount = 0; mount < 2; mount++) {
+      const controller = create((state) => states.push(state), request);
+      controller.schedule(bounds, filters);
+      const first = [...pending.keys()][0];
+      assert.equal(pending.get(first)?.delay, 350);
+      controller.schedule(bounds, { ...filters, search: 'latest' });
+      assert.equal(pending.has(first), false);
+      assert.equal(pending.size, 1);
+      controller.cancel();
+      controller.cancel();
+      assert.equal(pending.size, 0);
+      controller.schedule(bounds, filters, 0);
+      const [id, timer] = [...pending.entries()][0];
+      assert.equal(timer.delay, 0);
+      pending.delete(id);
+      timer.callback();
+      await Promise.resolve();
+      assert.equal(requests, mount + 1);
+      assert.deepEqual(states.at(-1), { rows: [row], loading: false, error: null });
+      controller.schedule(bounds, filters);
+      controller.dispose();
+      controller.dispose();
+      assert.equal(pending.size, 0);
+      const publications = states.length;
+      controller.schedule(bounds, filters);
+      assert.equal(states.length, publications);
+      assert.equal(pending.size, 0);
+    }
+    assert.equal(cleared.length, 6);
+  } finally {
+    for (const [key, descriptor] of Object.entries(originals)) Object.defineProperty(globalThis, key, descriptor);
+  }
+});
+
 test('native feature seam deduplicates tiles, excludes clustered/raw/ONLINE rows, reconciles removals', () => {
   const point = (properties: Record<string, unknown>) => ({ geometry: { type: 'Point', coordinates: [0, 0] }, properties });
   const targets = visibleMarkerTargets([point({ id: 'one' }), point({ id: 'one' }), point({ id: 'two' }),
@@ -210,7 +286,7 @@ test('browser adapter uses native clustering, unclustered DOM selection, source 
     addControl() {}
     addSource(_id: string, source: Record<string, unknown>) { sources.push(source); }
     addLayer(layer: Record<string, unknown>) { layers.push(layer); }
-    getSource() { return { setData(value: typeof data) { data = value; }, getClusterExpansionZoom: () => expansion }; }
+    getSource() { return sources.length ? { setData(value: typeof data) { data = value; }, getClusterExpansionZoom: () => expansion } : undefined; }
     getBounds() { return { getWest: () => -76, getEast: () => -75, getSouth: () => 5, getNorth: () => 7 }; }
     getCenter() { return { lng: 0 }; }
     project() { return { x: 50, y: 50 }; }
@@ -229,20 +305,29 @@ test('browser adapter uses native clustering, unclustered DOM selection, source 
     getElement() { return this.element; }
     remove() { markerRemovals++; }
   }
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: { matchMedia: () => ({ matches: true }) } });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+  } });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement() { const element = new FakeElement(); elements.push(element); return element; } } });
   Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class { observe() {} disconnect() { disconnected++; } } });
   try {
-    const library = { Map: FakeMap, Marker: FakeMarker, NavigationControl: class {}, AttributionControl: class {} } as unknown as typeof import('maplibre-gl');
+    const library = { setWorkerUrl() {}, Map: FakeMap, Marker: FakeMarker, NavigationControl: class {}, AttributionControl: class {} } as unknown as typeof import('maplibre-gl');
     let selected: MapBusiness | null = null;
+    let requests = 0;
     const states: ExplorerState[] = [];
     const create = () => createMapExplorerSession({ clientWidth: 100, clientHeight: 100 } as HTMLElement, library, filters, {
       publish: (state) => states.push(state), select: (value) => { selected = value; }, failure: () => assert.fail('unexpected map failure'),
-      request: async () => [row, { ...row, id: 'two' }],
+      request: async () => { requests++; return [row, { ...row, id: 'two' }]; },
     });
     const session = create();
+    native!.emit('render'); native!.emit('sourcedata');
+    assert.equal(sources.length, 0); assert.equal(layers.length, 0);
+    assert.equal(elements.length, 0); assert.equal(requests, 0);
     native!.emit('load');
+    assert.equal(states.at(-1)?.loading, true);
+    assert.equal(requests, 0, 'viewport requests wait for the scheduled task after style-ready source installation');
     await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(requests, 1);
     assert.equal(sources[0].cluster, true);
     assert.equal(layers.length, 1);
     assert.equal(layers[0].type, 'circle');

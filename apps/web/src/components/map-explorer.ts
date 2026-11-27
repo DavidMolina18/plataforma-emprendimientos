@@ -72,7 +72,7 @@ export function reconcileMarkers<T extends { remove(): void }>(
 export interface ExplorerState { rows: MapBusiness[]; loading: boolean; error: string | null }
 type Timer = ReturnType<typeof setTimeout>;
 interface Scheduler { set(callback: () => void, delay: number): Timer; clear(timer: Timer): void }
-const scheduler: Scheduler = { set: (callback, delay) => setTimeout(callback, delay), clear: clearTimeout };
+const scheduler: Scheduler = { set: (callback, delay) => setTimeout(callback, delay), clear: (timer) => clearTimeout(timer) };
 
 /** Owns debounce and request lifetime; abort alone cannot guard already resolved promises. */
 export function createViewportController(

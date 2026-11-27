@@ -1,5 +1,6 @@
 'use client';
 
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Business } from '../types/business';
@@ -83,7 +84,7 @@ export default function MapExplorer({ businesses, nearby = null, categoryId, sea
   }, [selected?.id]);
 
   return <div data-map-explorer="viewport" className="h-[calc(100vh-220px)] min-h-[560px] rounded-2xl overflow-hidden border border-slateVeil/40 relative bg-carbon">
-      <div ref={container} role="region" aria-label="Mapa de emprendimientos" className="absolute inset-0 [&_.maplibregl-ctrl-group]:!bg-carbon [&_.maplibregl-ctrl-icon]:invert" />
+      <div ref={container} role="region" aria-label="Mapa de emprendimientos" className="h-full w-full dark-void-map [&_.maplibregl-ctrl-group]:!bg-carbon [&_.maplibregl-ctrl-icon]:invert" />
       {!selected && (state.loading || state.error || failed || mapIssue || mapFeatures(state.rows).features.length === 0) && <div data-map-explorer="status" className={`absolute left-3 top-3 right-16 z-10 max-w-sm overflow-y-auto rounded-xl bg-carbon/95 p-3 text-sm text-luminous shadow-lg ${railOpen ? 'max-h-[calc(100%-208px)] sm:max-h-[calc(100%-192px)]' : 'max-h-[calc(100%-124px)] sm:max-h-[calc(100%-108px)]'}`}>
         {failed ? <p role="alert">El mapa no está disponible porque no se pudo iniciar WebGL.</p>
           : mapIssue ? <p role="alert">{mapIssue === 'resource' ? 'Algunos recursos del mapa no pudieron cargar. Puedes seguir explorando.' : 'Ocurrió un problema al iniciar el mapa. Intenta de nuevo.'}</p>

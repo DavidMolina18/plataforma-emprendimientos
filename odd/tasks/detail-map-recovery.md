@@ -1,6 +1,6 @@
 # Restore business details and resilient maps
 
-Status: authorized local implementation and all six final offline checks completed on 2026-11-24. DETAIL-01 and MAP-03 follow-up requirements are implemented; SPATIAL-02 and all prior dirty edits are preserved. Browser/deployed verification remains pending; no review has started.
+Status: authorized bounded MAP-03 OSM provider/theme implementation completed and checked offline on 2026-11-27. Parent confirmed readback of the reopened actual tracker and full mirror #129 before releasing source edits. Prior layout/resize implementation and completed DETAIL-01, SPATIAL-02 and MAP-03 history remain preserved. Browser/deployed verification and parent assessment remain pending; no review has started.
 
 Relative locator: `odd/tasks/detail-map-recovery.md`
 Full-document memory mirror: project `plataforma-emprendimientos`, topic `odd/detail-map-recovery/tasks`.
@@ -229,6 +229,95 @@ Initial reproduction and focused receipts remain above. Current source changes i
 
 All eight untracked files, including this tracker, also passed `git diff --no-index --check -- NUL <path>` without whitespace diagnostics (new-file difference exit 1); the tracked whitespace check was repeated successfully. Only LF/CRLF conversion warnings were printed.
 
+## MAP-03 reopened: stable layout and post-layout resize (2026-11-27)
+
+### Current evidence and diagnosis
+
+- User browser evidence reports successful worker/tile HTTP 200 responses and a canvas stuck at 300px inside a 560px viewport. These are supplied observations, not independently reproduced browser/network results.
+- `app/layout.tsx:3-4` imports globals followed by MapLibre CSS. CSS is NOT absent. `MapExplorer.tsx:86` has only `absolute inset-0` for host sizing; no explicit host height. The wrapper has an explicit height/min-height.
+- Installed MapLibre 6.17.0 CSS declares `.maplibregl-map { position: relative }`; `_setupContainer()` adds that class to the host (`src/ui/map.ts:4183`). That competes with Tailwind's single-class `absolute` rule. If MapLibre wins the emitted cascade, the host becomes relative with auto height; its absolutely positioned canvas/controls do not establish height. This is a concrete source-level layout hazard, not a measured computed-style verdict.
+- Installed `_containerDimensions()` falls back to height 300 when host `clientHeight` is zero (`map.ts:4103-4109`). A positive pre-construction measurement does not prevent class addition from collapsing the host afterward. This matches the reported symptom without proving its live cause.
+- Shared `mountSizedMap` already waits for both positive dimensions, observes the host, handles window resize and resizes on load. Installed MapLibre also observes its container by default. Another observer does not repair a collapsed host. Missing shared behavior is a coalesced post-construction/post-layout animation-frame resize, canceled on teardown.
+- Carbon is the wrapper background, not a full-viewport overlay. Status/preview are bounded top cards and the rail is a bounded bottom section (`MapExplorer.tsx:85-124`). No full-map opaque sibling was found in the inspected component; computed stacking remains unverified.
+- Discovery source/layer creation already occurs in `onLoad`; only then is `loaded` true and `schedule(0)` issued. Requests publish loading before the debounce and publish final rows/error after resolution; source data is updated before React publish. Pins require load, source readiness and rendered/source-data events. Nearby pre-load rows are retained and installed on load. Do not move requests/source writes ahead of style readiness or confuse initial discovery loading with map readiness.
+- Context7 served current docs, explicitly not indexed 6.17.0 docs. Installed 6.17.0 source independently confirms 300px fallback, class mutation, native observer, and `_resizeCanvas()` updating both backing store and CSS dimensions (`map.ts:4227-4235`). No forced canvas CSS sizing is justified.
+
+### Reopened acceptance and bounded implementation
+
+- [x] Make Explorer host dimensions stable before AND after MapLibre class insertion. Prefer explicit full width/height within the existing definite-height wrapper so library `position: relative` cannot collapse the host; keep map content below bounded UI overlays. Do not force canvas CSS height or alter its backing buffer directly.
+- [x] Add the requested MapLibre stylesheet import at the client map boundary while recognizing the existing global import. Keep picker styling working; avoid unrelated CSS/import cleanup.
+- [x] Set explicit raster paint `raster-opacity: 1` in the shared typed style and update its exact-style assertion. This is explicit intent, not evidence that omitted opacity caused the defect.
+- [x] In the existing shared lifecycle, coalesce resize requests after construction, load, observed size changes and window resize into at most one pending animation frame. Recheck positive dimensions in the frame, cancel pending work on cleanup/setup failure, and never create a self-scheduling loop or another observer. Preserve single-owner removal and constructor-only WebGL fallback.
+- [x] Keep source/layer/pin installation style-ready and idempotent if readiness handling is changed. Preserve initial/pre-load nearby rows, source ownership/cancellation, viewport scheduling, cluster expansion/counts, selection, attribution and controlled picker values.
+- [x] Extend ordinary regression tests for positive pre-mount dimensions followed by host layout/class change, a 300-to-560 size transition, coalesced construction/load/observer/window triggers, disposal before frame flush, setup failure and remount. Exercise both Explorer and picker; retain worker-before-constructor and timer-receiver regression coverage.
+- [x] Record new focused suite, web typecheck and whitespace receipts after implementation. Supplied browser evidence authorizes local corrections, not a new browser harness, provider requests, remote services or environment/credential inspection. Actual visual/map-pin verification remains pending unless the user supplies new results.
+
+Implementation files: `MapExplorer.tsx`, `map-lifecycle.ts`, `map-style.ts` and adjacent existing tests; adapter/picker changes only if the readiness/lifetime evidence requires them. Preserve all existing dirty application edits, especially the timer receiver fix and worker setter/generation work. Worker tracker/mirror #166 remains separate and must not be overwritten.
+
+Verification command (repository root, after implementation):
+
+```powershell
+pnpm.cmd --filter @plataforma/api exec tsx --tsconfig ../web/tsconfig.json --test ../web/src/components/map-explorer.test.ts ../web/src/components/nearby-discovery.test.ts ../web/src/components/location-picker.test.ts ../web/src/components/map-lifecycle.test.ts ../web/src/components/map-style.test.ts
+pnpm.cmd --filter @plataforma/web exec tsc --noEmit --incremental false
+git diff --check
+```
+
+Preparation receipt: the five-file focused command above passed 34/34, zero failed/cancelled/skipped, exit 0 on the unchanged application candidate. Existing fakes verify requests, ordering, source/pin reconciliation and cleanup, not computed CSS or WebGL rendering. No application edits, build, browser installation/startup, provider request, credentials, service access, commit or review occurred at this checkpoint. Prior receipts are historical and do not certify the reopened acceptance.
+
+Implementation receipt (2026-11-27): `MapExplorer.tsx` imports client MapLibre CSS and uses `h-full w-full` for its host within the existing definite-height viewport; global CSS remains for picker. Shared style now explicitly sets raster opacity to 1. `mountSizedMap` queues one frame per mounted lifetime after successful setup, load, observer and window triggers; the frame rechecks current positive dimensions before native resize, does not reschedule itself, and is canceled on disposal/setup failure. Load recovery still clears resource status immediately; only the resize is deferred. No source/layer/pin readiness redesign was needed.
+
+The three verification commands above passed in order: five-file suites 38/38, zero failed/cancelled/skipped, exit 0; web nonincremental no-emit typecheck exit 0, no diagnostics; `git diff --check` exit 0, only LF/CRLF warnings. Four tests were added for explicit host/client/global stylesheet wiring, post-construction dimension change without a second notification, collapsed-host recheck plus 300-to-560 coalescing/no polling, and frame cancellation/setup failure/remount. Existing tests now flush real fake-frame queues for both maps, assert pre-load data never installs sources/layers/pins, and verify requests/source synchronization and post-load marker reconciliation. Adjacent adapter fixtures provide RAF stubs. These are offline fakes/static assertions, not browser computed-layout, tile-delivery or WebGL proof.
+
+Changed application/test paths for this unit: `apps/web/src/components/MapExplorer.tsx`, `map-lifecycle.ts`, `map-style.ts`, `map-explorer.test.ts`, `map-lifecycle.test.ts`, `map-style.test.ts`, `nearby-discovery.test.ts`. `map-explorer-map.ts`, `LocationPicker.tsx`, global layout/CSS, timer production code, worker script/package/ignore configuration and separate tracker #166 were not edited by this unit. Existing worker setter and timer regression hunks remain. No build, install, service/provider/browser request, credentials/environment access, commit or review was performed. Skill resolution: paths-injected `work-unit-commits` and `cognitive-doc-design`, loaded before implementation. Ordinary regression mode remains unchanged.
+
+Rollback boundary: remove only this follow-up's host-sizing/client-style import, explicit opacity, coalesced frame scheduling and matching tests; preserve prior MAP-03 recovery/raster/count behavior, DETAIL-01, SPATIAL-02, timer and static-worker changes. No consent/review receipt for an earlier candidate applies to new implementation bytes.
+
+## MAP-03 reopened: official OSM raster and canvas-only dark theme (2026-11-27)
+
+### Decision and verified preparation
+
+Replace the shared CARTO raster with official OSM Standard raster in the existing MAP-03 unit. User reports pins, clusters and carousel now render, but CARTO tiles display an API KEY REQUIRED watermark. These are supplied browser observations, not independently reproduced provider/network results.
+
+- Current `map-style.ts` is a local typed `StyleSpecification`, shared by Explorer and picker, with three CARTO URLs, source maxzoom 20, explicit raster opacity 1 and no layer cutoff. Preserve local sharing and opacity.
+- `globals.css` contains base styling and picker marker animation, but no map filter. Add the scoped rule after the base block, before `.location-marker`; do not change marker styling.
+- Explorer explicitly expands attribution; picker currently uses `attributionControl: {}`. Installed 6.17.0 attribution code can collapse default attribution on narrow maps and movement; use `{ compact: false }` for picker too so attribution remains visible.
+- Repository tracked-source search found no document/header Referrer-Policy or map `transformRequest` override. Inspected web layout/config likewise have none. Existing image-only `no-referrer` attributes protect business images and do not govern tile requests; preserve them. Hosting/browser headers remain unverified.
+- Context7 served current MapLibre docs, not indexed 6.17.0 docs. Installed `style_layer.ts:323` independently confirms layer maxzoom is exclusive; installed `covering_tiles.ts:301-302,366` caps canonical requested zoom at source maxzoom. Omit layer maxzoom to retain source-19 overzoom instead of making the basemap disappear at 19. This intentionally differs from a sample layer cutoff of 19.
+
+Official policy, fetched publicly without authentication: https://operations.osmfoundation.org/policies/tiles/
+
+OSM data being free does not guarantee unlimited or permanent free tile hosting. Service is donation-funded, limited-capacity, best-effort with no SLA; heavy/inappropriate traffic can be blocked without notice. Keep visible linked OSM attribution, browser identification and a valid Referer. Honor HTTP caching headers (at least seven days if unreadable); do not add default no-cache headers. No bulk download, offline download, region/zoom-stack preloading or automated provider probing. Normal interactive viewport requests are allowed. Default modern-browser caching/identification is supported by policy, but deployment compliance is not verified here. Higher-volume requirements need a suitable alternative provider or self-hosting under separate authorization.
+
+### Bounded acceptance; implemented and checked offline after parent readback
+
+- [x] Replace CARTO URLs/source/layer identifiers with one OSM raster source using exactly `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, tileSize 256, minzoom 0, source maxzoom 19 and linked OSM contributor attribution; remove CARTO attribution. Keep version 8, typed shared style, raster opacity 1, no external style/glyph/sprite requests and no exclusive layer maxzoom cutoff.
+- [x] Add `dark-void-map` to BOTH native host divs, retaining Explorer `h-full w-full` and picker `h-72 w-full`. Add only `.dark-void-map .maplibregl-canvas { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%) saturate(40%); }`. Never filter the host, ancestor, controls, HTML markers/logos/counts, carousel or other DOM UI.
+- [x] Keep attribution expanded in both consumers, including picker `compact: false`; do not hide it with overlays or filters. Actual browser visibility remains pending.
+- [x] Extend `map-style.test.ts` for exact OSM source/URLs/attribution, shared wiring, absence of CARTO and layer cutoff, zoom boundary 19/above, both host classes, exact canvas-only CSS scope and expanded picker attribution. Keep existing lifecycle, timer/worker, nearby, clustering/counts, carousel/selection and controlled-location tests.
+- [x] Record fresh focused-suite, ordinary web typecheck and whitespace receipts after implementation. Existing passes certify earlier bytes only. No mandatory RED-first cycle; existing ordinary regression mode remains unchanged.
+
+The filter necessarily changes ALL pixels rendered in the WebGL canvas, including native cluster circles and nearby radius/fill geometry. HTML logo/count markers and controls outside that canvas are not filtered. Do not claim raster-only isolation or add a second rendering architecture.
+
+Planned implementation files: `apps/web/src/components/map-style.ts`, `MapExplorer.tsx`, `LocationPicker.tsx`, `apps/web/src/app/globals.css`, and adjacent `map-style.test.ts` (other existing tests only if narrowly required). No unrelated configuration/referrer changes, installs, browser harness/dev server/build, credentials/environment inspection, remote execution/private services, tile probes, commits, SDD or review.
+
+After parent readback and implementation, run separately from repository root:
+
+```powershell
+pnpm.cmd --filter @plataforma/api exec tsx --tsconfig ../web/tsconfig.json --test ../web/src/components/map-explorer.test.ts ../web/src/components/nearby-discovery.test.ts ../web/src/components/location-picker.test.ts ../web/src/components/map-lifecycle.test.ts ../web/src/components/map-style.test.ts
+pnpm.cmd --filter @plataforma/web exec tsc --noEmit --incremental false
+git diff --check
+```
+
+Preparation receipt: full local document and mirror #129 reconciled before editing (normalized length 38305; FNV-1a 1515572143). Only this tracker/mirror changes in preparation; no source writes or tests executed. Public policy retrieval is not tile-delivery proof. Browser/WebGL appearance, attribution clearance, canvas-versus-DOM colors and overzoom interaction remain pending, not N/A or passed.
+
+Rollback boundary: remove only OSM provider/attribution replacement, the two host class additions, canvas filter and matching tests; preserve prior layout/resize, recovery, DOM counts, canonical images, detail, timer and worker work. Separate worker tracker/full mirror #166 remains untouched.
+
+Implementation receipt (2026-11-27): parent explicitly confirmed actual tracker/full mirror readback and authorized source edits. Shared `MAP_STYLE` now uses source `osm-tiles`, layer `osm-dark-layer`, the exact official HTTPS tile URL, tileSize 256, source minzoom 0/maxzoom 19 and linked OSM-only attribution; raster opacity 1 and no layer cutoff remain. Both native host divs gained only `dark-void-map`, preserving sizing and existing control-icon styling. The new global filter targets only the descendant canvas, not its host or DOM siblings. Picker attribution now explicitly uses `compact: false`; Explorer already did. No lifecycle, worker or timer code/tests were changed by this unit.
+
+All three exact commands above ran separately in the foreground after final source edits: focused suites 39/39 passed, zero failed/cancelled/skipped, exit 0; web nonincremental no-emit typecheck exit 0 with no diagnostics; `git diff --check` exit 0 with LF/CRLF warnings only. Updated style assertions cover exact OSM specification and attribution, no obsolete CARTO, shared consumers, source-19/no-layer-cutoff boundaries, both host sizing/classes and the exact sole global canvas filter. Existing fake-map suites exercise clustering/count updates, source ownership, selection, controlled values, worker ordering, timer receivers, recovery and resize cleanup. This is offline test/static-source evidence, not actual browser CSS/WebGL/provider/attribution-clearance verification.
+
+Changed paths for this unit: `apps/web/src/components/map-style.ts`, `MapExplorer.tsx`, `LocationPicker.tsx`, `map-style.test.ts`, `apps/web/src/app/globals.css`, and this tracker/full mirror #129. All earlier dirty hunks remain; separate worker tracker/mirror #166 is untouched. Skills loaded from the two exact user-supplied paths (`skill_resolution: paths-injected`). No install, dependency/configuration/referrer change, environment/credential access, remote/private service, tile probe, browser harness/server/build, commit, SDD or review occurred. The existing rollback boundary and OSM policy limitations above remain applicable.
+
 ## Next
 
-Hand off the implemented candidate and final tracker/full mirror #129 to the parent for verification coordination. Preserve all dirty work and gallery fail-explicit behavior. Exact deployed Supabase diagnosis and actual browser verification remain pending; do not infer deployment state or start native review.
+Hand off the implemented provider/theme candidate, fresh receipts and final tracker/full mirror #129 readbacks to the parent. Preserve completed unrelated work and separate worker tracker #166. Browser verification, exact deployed diagnosis and parent assessment remain pending; parent handles any native review at the final boundary without reusing consent for earlier bytes.
