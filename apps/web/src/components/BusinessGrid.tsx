@@ -2,12 +2,12 @@
 
 import { motion, AnimatePresence, type Variants } from 'framer-motion';
 import { Sparkles } from 'lucide-react';
-import type { Business } from '../types/business';
+import type { CatalogBusiness } from '../types/business';
 import { BusinessCard } from './BusinessCard';
 import { BusinessSkeleton } from './BusinessSkeleton';
 
 interface BusinessGridProps {
-  businesses: Business[];
+  businesses: CatalogBusiness[];
   isLoading?: boolean;
 }
 

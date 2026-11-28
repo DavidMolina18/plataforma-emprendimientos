@@ -26,6 +26,9 @@ function harness() {
     resized = 0;
     sizes: number[][] = [];
     layers: unknown[] = [];
+    style: { layers?: { id: string }[] } | undefined = { layers: [] };
+    visibility: [string, string, string][] = [];
+    operations: string[] = [];
     constructor(public options: Record<string, unknown>) {
       assert.equal(startup.at(-1), '/maplibre-gl-csp-worker.js');
       startup.push('Map');
@@ -44,9 +47,18 @@ function harness() {
       this.sizes.push([dimensions.clientWidth, dimensions.clientHeight]);
     }
     remove() { this.removed++; }
+    getStyle() { this.operations.push('style'); return this.style; }
+    setLayoutProperty(id: string, property: string, value: string) {
+      this.operations.push(`hide:${id}`);
+      this.visibility.push([id, property, value]);
+    }
     addControl() {}
-    addSource() {}
-    addLayer(layer: unknown) { this.layers.push(layer); }
+    addSource() { this.operations.push('source'); }
+    addLayer(layer: { id: string }) {
+      this.operations.push(`layer:${layer.id}`);
+      this.layers.push(layer);
+      this.style?.layers?.push({ id: layer.id });
+    }
     getBounds() { return { getWest: () => -76, getEast: () => -75, getSouth: () => 5, getNorth: () => 7 }; }
     getSource() { return { setData() {} }; }
   }
@@ -210,6 +222,68 @@ test('pending frames are canceled on disposal and setup failure, with clean remo
     remount();
     assert.equal(h.frames.size, 0);
   } finally { h.restore(); }
+});
+
+test('baseline POI scan tolerates absent style/layers, empty layers and no matches', () => {
+  for (const style of [undefined, {}, { layers: [] }, { layers: [{ id: 'road-label' }, { id: 'neighborhood' }] }]) {
+    const h = harness();
+    try {
+      h.dimensions.clientWidth = h.dimensions.clientHeight = 100;
+      const dispose = mountSizedMap(h.container, h.library, {}, () => () => {}, () => {});
+      h.native.style = style;
+      assert.deepEqual(h.native.operations, [], 'style is not inspected before load');
+      h.native.emit('load');
+      assert.deepEqual(h.native.visibility, []);
+      dispose();
+      h.native.emit('load');
+      assert.deepEqual(h.native.operations, ['style'], 'load listener is removed on disposal');
+    } finally { h.restore(); }
+  }
+});
+
+test('explorer and picker hide only baseline POI IDs before application installation', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    for (const kind of ['explorer', 'picker'] as const) {
+      const h = harness();
+      try {
+        h.dimensions.clientWidth = h.dimensions.clientHeight = 100;
+        const dispose = kind === 'explorer'
+          ? createMapExplorerSession(h.container, h.library, { categoryId: null, search: '' },
+            { publish() {}, select() {}, failure() { assert.fail('unexpected fallback'); }, request: async () => [] }).dispose
+          : mountSizedMap(h.container, h.library, { style: MAP_STYLE }, (map) => {
+            const binding = bindLocationMap(map, () => { throw new Error('empty location'); },
+              EMPTY_LOCATION, () => {}, () => true, false);
+            return () => binding.dispose();
+          }, () => {});
+        const map = h.native;
+        const baseline = ['POI-label', 'landmark-pOi-icon', 'road-label', 'neighborhood', 'platform-businesses'];
+        map.style = { layers: baseline.map((id) => ({ id })) };
+        // Model a platform layer added after the shared baseline callback in either adapter.
+        const applicationLoad = () => map.addLayer({ id: 'platform-poi-pin' });
+        map.on('load', applicationLoad);
+        assert.equal(map.operations.length, 0);
+        assert.equal(map.layers.length, 0);
+        map.emit('load');
+        assert.deepEqual(map.visibility, [
+          ['POI-label', 'visibility', 'none'], ['landmark-pOi-icon', 'visibility', 'none'],
+        ]);
+        assert.deepEqual(map.operations.slice(0, 3), ['style', 'hide:POI-label', 'hide:landmark-pOi-icon']);
+        if (kind === 'explorer') {
+          assert.equal(map.operations[3], 'source', 'baseline hiding precedes actual Explorer source installation');
+          assert.ok(map.operations.includes('layer:discovery-clusters'));
+        }
+        assert.deepEqual(map.style.layers?.slice(0, baseline.length).map((layer) => layer.id), baseline,
+          'no baseline layers are removed');
+        assert.ok(map.style.layers?.some((layer) => layer.id === 'platform-poi-pin'));
+        map.off('load', applicationLoad);
+        dispose();
+        map.emit('load');
+        assert.equal(map.visibility.length, 2);
+        assert.equal(map.removed, 1);
+      } finally { h.restore(); }
+    }
+  } finally { t.mock.timers.reset(); }
 });
 
 test('worker configuration failure is operational, never constructs, and cleans up before a successful remount', () => {

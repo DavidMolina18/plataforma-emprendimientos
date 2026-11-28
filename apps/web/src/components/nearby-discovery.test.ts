@@ -2,18 +2,23 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { formatDistance } from '../lib/formatDistance';
-import { fetchNearbyBusinesses, nearbyMapRows, nearbyQuery, type NearbyQuery } from '../lib/nearby-businesses';
+import { fetchNearbyBusinesses, nearbyBusinessSchema, nearbyMapRows, nearbyQuery, type NearbyQuery } from '../lib/nearby-businesses';
 import { catalogDiscoveryRows, createNearbyDiscovery, emptyNearbyState, type NearbyState } from './nearby-discovery';
 import { createMapExplorerSession } from './map-explorer-map';
 import { radiusCircle, type NearbyMapInput } from './nearby-map';
-import type { ExplorerState } from './map-explorer';
+import { approvedContact, mapFeatures, visibleMarkerTargets, type ExplorerState } from './map-explorer';
 import type { MapBusiness } from '../lib/map-businesses';
+import type { Business } from '../types/business';
 
 const query: NearbyQuery = { location: { lat: 0, lng: 0 }, radiusKm: 3, categoryId: null, search: '' };
-const business = { id: 'one', name: 'One', slug: 'one', tagline: '', story: '', whatsapp: '+573001234567',
-  category_id: 'food', category: { id: 'food', name: 'Food', slug: 'food' }, logo_image: null, cover_image: null,
-  views_count: 0, status: 'APPROVED' as const, created_at: null, updated_at: null,
-  modality: 'PHYSICAL' as const, latitude: 0, longitude: 0, distance_meters: 350 };
+const rpcBusiness = { id: 'c1234567-1234-4234-8234-123456789abc', name: 'One', slug: 'one', tagline: '',
+  category_id: 'd1234567-1234-4234-8234-123456789abc', category_name: 'Food', category_slug: 'food',
+  logo_image: null, cover_image: null, address: null, delivery_zones: [],
+  modality: 'PHYSICAL' as const, lat: 0, lng: 0, distance_meters: 350 };
+const business = nearbyBusinessSchema.parse(rpcBusiness);
+const fullBusiness: Business = { ...business, category_id: rpcBusiness.category_id,
+  story: 'A real catalog story', whatsapp: '+573001234567', views_count: 0,
+  status: 'APPROVED', created_at: null, updated_at: null };
 
 test('distance formatter handles missing, invalid and meter/kilometer boundaries', () => {
   for (const value of [undefined, null, NaN, Infinity, -1]) assert.equal(formatDistance(value), null);
@@ -31,21 +36,93 @@ test('nearby boundary preserves query semantics, public credentials, order and z
     assert.deepEqual(Object.fromEntries(url.searchParams), { lat: '0', lng: '0', radiusKm: '3', categoryId: 'a/b', search: 'café & tea' });
     assert.equal(init?.signal, signal);
     assert.equal(init?.credentials, 'omit');
-    return Response.json({ success: true, data: [{ ...business, id: 'far', distance_meters: 900 }, business] });
+    return Response.json({ success: true, data: [{ ...rpcBusiness, id: 'far', distance_meters: 900 }, rpcBusiness] });
   });
-  assert.deepEqual(rows.map((row) => row.id), ['one', 'far']);
+  assert.deepEqual(rows.map((row) => row.id), [business.id, 'far']);
   assert.equal(nearbyMapRows(rows)[0].lng, 0);
 });
 
-test('nearby boundary rejects incompatible display data and non-public eligibility', async () => {
+test('nearby boundary rejects malformed identities, spatial data and envelope without requiring detail fields', async () => {
   for (const body of [null, {}, { success: false, data: [] }, { success: true, data: [{ distance_meters: 1 }] },
-    ...[{ status: 'PENDING' }, { category: null }, { latitude: 91 }, { latitude: '0' }, { modality: 'ONLINE' }, { distance_meters: -1 }]
-      .map((override) => ({ success: true, data: [{ ...business, ...override }] }))]) {
+    ...[{ id: '' }, { id: ' ' }, { id: null }, { name: '' }, { slug: '' }, { lat: 91 }, { lat: '0' },
+      { lng: -181 }, { lat: null }, { lng: null }, { modality: 'ONLINE' }, { distance_meters: -1 },
+      { distance_meters: '0' }, { logo_image: 12 }, { category_name: 12 }, { delivery_zones: ['valid', 12] }]
+      .map((override) => ({ success: true, data: [{ ...rpcBusiness, ...override }] }))]) {
     await assert.rejects(fetchNearbyBusinesses(query, new AbortController().signal, async () => Response.json(body)), /compatible/);
+  }
+  for (const key of ['id', 'name', 'slug', 'lat', 'lng', 'modality']) {
+    const malformed: Record<string, unknown> = { ...rpcBusiness };
+    delete malformed[key];
+    assert.equal(nearbyBusinessSchema.safeParse(malformed).success, false, key);
+  }
+  for (const key of ['lat', 'lng', 'distance_meters']) {
+    for (const value of [NaN, Infinity, -Infinity]) {
+      assert.equal(nearbyBusinessSchema.safeParse({ ...rpcBusiness, [key]: value }).success, false, `${key}: ${value}`);
+    }
   }
   await assert.rejects(fetchNearbyBusinesses(query, new AbortController().signal, async () => Response.json({}, { status: 503 })), /503/);
   await assert.rejects(fetchNearbyBusinesses(query, new AbortController().signal, async () => new Response('bad json')));
   assert.deepEqual(await fetchNearbyBusinesses(query, new AbortController().signal, async () => Response.json({ success: true, data: [] })), []);
+});
+
+test('exact RPC rows serve radius 1 and all-city grid, map features and pins in stable distance order', async () => {
+  const filters = { categoryId: null, search: '' };
+  for (const radiusKm of [1, null] as const) {
+    const rows = await fetchNearbyBusinesses({ ...query, radiusKm }, new AbortController().signal, async (input) => {
+      assert.equal(new URL(String(input)).searchParams.get('radiusKm'), radiusKm === null ? null : '1');
+      return Response.json({ success: true, data: [
+        { ...rpcBusiness, id: 'far', distance_meters: 900 },
+        { ...rpcBusiness, id: 'tie-a', distance_meters: 350 },
+        { ...rpcBusiness, id: 'zero', lat: 0, lng: 0, distance_meters: 0 },
+        { ...rpcBusiness, id: 'tie-b', distance_meters: 350 },
+      ] });
+    });
+    const grid = catalogDiscoveryRows([], filters, { ...emptyNearbyState(), userLocation: query.location, rows });
+    assert.equal(grid, rows);
+    assert.deepEqual(rows.map((row) => row.id), ['zero', 'tie-a', 'tie-b', 'far']);
+    assert.deepEqual(rows[0].category, { id: rpcBusiness.category_id, name: 'Food', slug: 'food' });
+    assert.deepEqual([rows[0].lat, rows[0].lng, rows[0].latitude, rows[0].longitude, rows[0].distance_meters], [0, 0, 0, 0, 0]);
+    assert.equal(grid[0].name, 'One');
+    assert.equal(formatDistance(grid[0].distance_meters), 'A 0 m');
+    const mapped = nearbyMapRows(rows);
+    assert.deepEqual(mapped.map((row) => row.id), grid.map((row) => row.id));
+    assert.deepEqual(mapped.map((row) => row.distance_meters), [0, 350, 350, 900]);
+    const features = mapFeatures(mapped).features;
+    assert.deepEqual(features.map((feature) => feature.id), grid.map((row) => row.id));
+    assert.deepEqual(visibleMarkerTargets(features, mapped).map((pin) => pin.id), grid.map((row) => row.id));
+    assert.deepEqual(features[0].geometry.coordinates, [rows[0].longitude, rows[0].latitude]);
+  }
+});
+
+test('nullable and omitted presentation data normalize without inventing details, contacts or distance', async () => {
+  const sparse = { id: rpcBusiness.id, name: rpcBusiness.name, slug: rpcBusiness.slug,
+    modality: 'HYBRID', lat: 0, lng: 0 };
+  const rows = await fetchNearbyBusinesses(query, new AbortController().signal, async () => Response.json({ success: true, data: [
+    { ...rpcBusiness, tagline: null, logo_image: null, cover_image: null, address: null,
+      delivery_zones: null, category_id: null, category_name: null, category_slug: null, distance_meters: null },
+    sparse,
+    { ...sparse, category_id: rpcBusiness.category_id, category_name: null, category_slug: null },
+  ] }));
+  for (const row of rows) {
+    assert.equal(row.tagline, '');
+    assert.equal(row.logo_image, null);
+    assert.equal(row.cover_image, null);
+    assert.equal(row.address, null);
+    assert.deepEqual(row.delivery_zones, []);
+    for (const key of ['story', 'whatsapp', 'status', 'created_at', 'updated_at', 'views_count']) {
+      assert.equal(key in row, false, key);
+    }
+    assert.equal(approvedContact(row.id, rows), null);
+  }
+  assert.equal(rows[0].category, null);
+  assert.equal(rows[1].category, null);
+  assert.deepEqual(rows[2].category, { id: rpcBusiness.category_id, name: '', slug: '' });
+  assert.equal(rows[0].distance_meters, null);
+  assert.equal(rows[1].distance_meters, undefined);
+  assert.deepEqual(nearbyMapRows(rows).map((row) => row.distance_meters), [null, undefined, undefined]);
+  assert.equal(mapFeatures(nearbyMapRows(rows)).features.length, 3);
+  assert.equal(approvedContact(fullBusiness.id, [fullBusiness]), '573001234567');
+  assert.equal(approvedContact(fullBusiness.id, [{ ...fullBusiness, status: 'PENDING' }]), null);
 });
 
 function geolocationHarness() {
@@ -97,9 +174,9 @@ test('nearby requests preserve server filtering, cancel stale success/error and 
   assert.equal(pending[2].query.radiusKm, null);
   assert.equal(pending[2].query.search, 'not in local fields');
   pending[2].resolve([business]); await Promise.resolve();
-  assert.equal(states.at(-1)?.rows[0].id, 'one');
+  assert.equal(states.at(-1)?.rows[0].id, business.id);
   session.locate(geo.api); geo.error(1, 1);
-  assert.equal(states.at(-1)?.rows[0].id, 'one');
+  assert.equal(states.at(-1)?.rows[0].id, business.id);
   session.retry(); pending[3].reject(new Error('current failure')); await Promise.resolve();
   assert.equal(states.at(-1)?.error, 'current failure');
   session.retry(); session.reset(); const count = states.length;
@@ -116,7 +193,7 @@ test('grid and map share server rows without catalog search reinterpretation and
   const filters = { categoryId: 'other', search: 'server matching beyond local fields' };
   assert.equal(catalogDiscoveryRows([], filters, state), state.rows);
   assert.deepEqual(nearbyMapRows(state.rows).map((row) => row.id), state.rows.map((row) => row.id));
-  assert.deepEqual(catalogDiscoveryRows([business], filters, emptyNearbyState()), []);
+  assert.deepEqual(catalogDiscoveryRows([fullBusiness], filters, emptyNearbyState()), []);
   const catalogSource = readFileSync(new URL('./CatalogExplorer.tsx', import.meta.url), 'utf8');
   const mapSource = readFileSync(new URL('./MapExplorer.tsx', import.meta.url), 'utf8');
   const cardSource = readFileSync(new URL('./BusinessCard.tsx', import.meta.url), 'utf8');
@@ -179,6 +256,7 @@ function mapHarness() {
     off(name: string, handler: () => void) { this.handlers.get(name)?.delete(handler); }
     emit(name: string) { for (const handler of this.handlers.get(name) ?? []) handler(); }
     addControl() {}
+    getStyle() { return { layers: [] }; }
     addSource(id: string, input: { data: unknown }) { this.sources.set(id, { data: input.data, setData(value: unknown) { this.data = value; } }); }
     getSource(id: string) { return this.sources.get(id); }
     removeSource(id: string) { this.sources.delete(id); }
@@ -214,13 +292,13 @@ test('nearby map accepts pre-load rows and owns source, camera, circle and user 
     session = createMapExplorerSession({ clientWidth: 100, clientHeight: 100 } as HTMLElement, harness.library, query, { publish: (state) => states.push(state),
       select() {}, failure() { assert.fail('unexpected failure'); }, request: async () => { requests++; return []; } }, nearbyInput());
     const map = harness.native[0];
-    assert.equal(states.at(-1)?.rows[0].id, 'one');
+    assert.equal(states.at(-1)?.rows[0].id, business.id);
     assert.equal(map.sources.size, 0, 'pre-load data must not install a source before style readiness');
     assert.equal(map.layers.size, 0);
     assert.equal(harness.markers.length, 0);
     map.emit('load'); await waitForTimer();
     assert.equal(requests, 0);
-    assert.deepEqual(map.sources.get('discovery-businesses')?.data, { type: 'FeatureCollection', features: [{ type: 'Feature', id: 'one', properties: { id: 'one' }, geometry: { type: 'Point', coordinates: [0, 0] } }] });
+    assert.deepEqual(map.sources.get('discovery-businesses')?.data, { type: 'FeatureCollection', features: [{ type: 'Feature', id: business.id, properties: { id: business.id }, geometry: { type: 'Point', coordinates: [0, 0] } }] });
     assert.equal(map.camera[0].zoom, 13);
     assert.equal(map.camera[0].duration, 900);
     assert.notEqual(map.camera[0].essential, true);
@@ -270,7 +348,7 @@ test('switching source owner aborts viewport requests and rejects late success/e
     assert.equal(pending.length, 1);
     session.setNearby(nearbyInput()); assert.equal(pending[0].signal.aborted, true);
     pending[0].resolve([]); await Promise.resolve();
-    assert.equal(states.at(-1)?.rows[0].id, 'one');
+    assert.equal(states.at(-1)?.rows[0].id, business.id);
     session.setNearby(null); await waitForTimer();
     session.setNearby(nearbyInput()); pending[1].reject(new Error('stale viewport failure')); await Promise.resolve();
     assert.equal(states.at(-1)?.error, null);

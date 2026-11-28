@@ -1,19 +1,19 @@
-import type { Business } from '../types/business';
+import type { Business, CatalogBusiness } from '../types/business';
 import type { DiscoveryFilters } from '../lib/map-businesses';
-import { fetchNearbyBusinesses, type NearbyRadius, type UserLocation } from '../lib/nearby-businesses';
+import { fetchNearbyBusinesses, type NearbyBusiness, type NearbyRadius, type UserLocation } from '../lib/nearby-businesses';
 import { filterCatalog } from './map-explorer';
 
 export interface NearbyState {
   userLocation: UserLocation | null;
   radiusKm: NearbyRadius;
-  rows: Business[];
+  rows: NearbyBusiness[];
   loading: boolean;
   isLocating: boolean;
   error: string | null;
 }
 export const emptyNearbyState = (): NearbyState => ({ userLocation: null, radiusKm: 3, rows: [], loading: false, isLocating: false, error: null });
 
-export function catalogDiscoveryRows(businesses: Business[], filters: DiscoveryFilters, nearby: NearbyState): Business[] {
+export function catalogDiscoveryRows(businesses: Business[], filters: DiscoveryFilters, nearby: NearbyState): CatalogBusiness[] {
   return nearby.userLocation ? nearby.rows : filterCatalog(businesses, filters);
 }
 

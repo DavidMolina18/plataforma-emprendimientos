@@ -1,23 +1,30 @@
 import { z } from 'zod';
 import { API_BASE } from './api';
-import type { Business } from '../types/business';
 import type { DiscoveryFilters, MapBusiness } from './map-businesses';
 
 export type UserLocation = { lat: number; lng: number };
 export type NearbyRadius = 1 | 3 | 5 | null;
 export type NearbyQuery = DiscoveryFilters & { location: UserLocation; radiusKm: NearbyRadius };
-const businessSchema = z.object({
-  id: z.string().min(1), name: z.string().min(1), slug: z.string().min(1),
-  tagline: z.string(), story: z.string(), whatsapp: z.string(), category_id: z.string(),
-  logo_image: z.string().nullable(), cover_image: z.string().nullable(),
-  views_count: z.number().nullable(), status: z.literal('APPROVED'),
-  created_at: z.string().nullable(), updated_at: z.string().nullable(),
-  category: z.object({ id: z.string(), name: z.string(), slug: z.string() }),
+const presentationText = z.string().nullish().transform((value) => value ?? '');
+const nullableText = z.string().nullish().transform((value) => value ?? null);
+
+/** The nearby RPC is a flat public projection, not a business detail response. */
+export const nearbyBusinessSchema = z.object({
+  id: z.string().trim().min(1), name: z.string().trim().min(1), slug: z.string().trim().min(1),
+  tagline: presentationText, logo_image: nullableText, cover_image: nullableText,
+  category_id: z.string().min(1).nullish().transform((value) => value ?? null),
+  category_name: presentationText, category_slug: presentationText,
   modality: z.enum(['PHYSICAL', 'HYBRID']),
-  latitude: z.number().finite().min(-90).max(90), longitude: z.number().finite().min(-180).max(180),
-  address: z.string().nullable().optional(), delivery_zones: z.array(z.string()).optional(),
+  lat: z.number().finite().min(-90).max(90), lng: z.number().finite().min(-180).max(180),
+  address: nullableText, delivery_zones: z.array(z.string()).nullish().transform((value) => value ?? []),
   distance_meters: z.number().finite().nonnegative().nullable().optional(),
-});
+}).transform((row) => ({
+  ...row, latitude: row.lat, longitude: row.lng,
+  category: row.category_id === null ? null : {
+    id: row.category_id, name: row.category_name, slug: row.category_slug,
+  },
+}));
+export type NearbyBusiness = z.infer<typeof nearbyBusinessSchema>;
 
 export function nearbyQuery(query: NearbyQuery): string {
   const params = new URLSearchParams({ lat: String(query.location.lat), lng: String(query.location.lng) });
@@ -27,7 +34,7 @@ export function nearbyQuery(query: NearbyQuery): string {
   return params.toString();
 }
 
-export async function fetchNearbyBusinesses(query: NearbyQuery, signal: AbortSignal, send: typeof fetch = fetch): Promise<Business[]> {
+export async function fetchNearbyBusinesses(query: NearbyQuery, signal: AbortSignal, send: typeof fetch = fetch): Promise<NearbyBusiness[]> {
   const response = await send(`${API_BASE}/businesses/nearby?${nearbyQuery(query)}`, {
     signal, credentials: 'omit', headers: { Accept: 'application/json' },
   });
@@ -35,19 +42,18 @@ export async function fetchNearbyBusinesses(query: NearbyQuery, signal: AbortSig
   let body: unknown;
   try { body = await response.json(); }
   catch { throw new Error('La respuesta de emprendimientos cercanos no es compatible con el catálogo.'); }
-  const parsed = z.object({ success: z.literal(true), data: z.array(businessSchema) }).safeParse(body);
+  const parsed = z.object({ success: z.literal(true), data: z.array(nearbyBusinessSchema) }).safeParse(body);
   if (!parsed.success) throw new Error('La respuesta de emprendimientos cercanos no es compatible con el catálogo.');
   return parsed.data.data.sort((a, b) => (a.distance_meters ?? Infinity) - (b.distance_meters ?? Infinity));
 }
 
 /** Only validated spatial catalog rows enter the map's existing publication path. */
-export function nearbyMapRows(rows: Business[]): MapBusiness[] {
-  return rows.map((input) => {
-    const row = businessSchema.parse(input);
-    return { id: row.id, name: row.name, slug: row.slug, tagline: row.tagline,
-      logo_image: row.logo_image, cover_image: row.cover_image, modality: row.modality,
-      address: row.address ?? null, delivery_zones: row.delivery_zones ?? [],
-      category_id: row.category_id, category_name: row.category.name, category_slug: row.category.slug,
-      lat: row.latitude, lng: row.longitude, distance_meters: row.distance_meters };
-  });
+export function nearbyMapRows(rows: NearbyBusiness[]): MapBusiness[] {
+  return rows.map((row) => ({
+    id: row.id, name: row.name, slug: row.slug, tagline: row.tagline,
+    logo_image: row.logo_image, cover_image: row.cover_image, modality: row.modality,
+    address: row.address, delivery_zones: row.delivery_zones,
+    category_id: row.category_id ?? '', category_name: row.category_name, category_slug: row.category_slug,
+    lat: row.lat, lng: row.lng, distance_meters: row.distance_meters,
+  }));
 }

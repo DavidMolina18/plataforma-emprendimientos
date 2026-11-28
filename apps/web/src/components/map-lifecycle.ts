@@ -30,7 +30,15 @@ export function mountSizedMap(
   };
   const resourceError = () => { if (!disposed) report('resource'); };
   const recovered = () => { if (!disposed) report(null); };
-  const loaded = () => { if (!disposed) { queueResize(); recovered(); } };
+  const loaded = () => {
+    if (disposed) return;
+    // This listener runs before adapters install the platform's sources and layers.
+    for (const layer of map?.getStyle()?.layers ?? []) {
+      if (layer.id.toLowerCase().includes('poi')) map?.setLayoutProperty(layer.id, 'visibility', 'none');
+    }
+    queueResize();
+    recovered();
+  };
   const sizeChanged = () => {
     if (disposed || !measurable()) return;
     if (map) { queueResize(); return; }

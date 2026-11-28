@@ -9,10 +9,6 @@
   }
 }
 
-.dark-void-map .maplibregl-canvas {
-  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%) saturate(40%);
-}
-
 .location-marker {
   width: 28px;
   height: 28px;

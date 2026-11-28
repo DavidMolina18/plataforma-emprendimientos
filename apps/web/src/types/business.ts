@@ -33,6 +33,10 @@ export interface Business {
   gallery?: BusinessGalleryImage[];
 }
 
+/** Public cards need presentation data, not a full business detail/contact record. */
+export type CatalogBusiness = Pick<Business,
+  'id' | 'name' | 'slug' | 'tagline' | 'logo_image' | 'cover_image' | 'category' | 'distance_meters'>;
+
 export interface ApiResponse<T> {
   success: boolean;
   data: T;

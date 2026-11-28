@@ -4,11 +4,11 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { motion } from 'framer-motion';
 import { Store } from 'lucide-react';
-import type { Business } from '../types/business';
+import type { CatalogBusiness } from '../types/business';
 import { formatDistance } from '../lib/formatDistance';
 
 interface BusinessCardProps {
-  business: Business;
+  business: CatalogBusiness;
 }
 
 export function BusinessCard({ business }: BusinessCardProps) {

@@ -97,7 +97,7 @@ export function LocationPicker({ value, onChange }: { value: LocationValue; onCh
       ? 'El mapa no está disponible porque no se pudo iniciar WebGL. Puedes buscar o editar la dirección.'
       : mapError === 'resource' ? 'Algunos recursos del mapa no pudieron cargar. Puedes seguir seleccionando tu ubicación.'
         : 'Ocurrió un problema al iniciar el mapa. Puedes buscar o editar la dirección sin perder los demás datos.'}</p>}
-    <div ref={container} aria-label="Mapa para seleccionar ubicación" className="h-72 w-full dark-void-map rounded-lg overflow-hidden" />
+    <div ref={container} aria-label="Mapa para seleccionar ubicación" className="h-72 w-full rounded-lg overflow-hidden" />
     <label htmlFor={`${id}-address`} className="block text-sm text-mist">Dirección seleccionada</label>
     <input id={`${id}-address`} value={value.address} maxLength={255} onChange={(event) => onChange({ ...value, address: event.target.value })}
       className="w-full bg-abyss border border-slateVeil rounded-lg p-3 text-luminous" />

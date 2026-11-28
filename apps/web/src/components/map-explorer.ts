@@ -12,7 +12,7 @@ export function onlineBusinesses(businesses: Business[], filters: DiscoveryFilte
   return filterCatalog(businesses.filter((business) => business.modality === 'ONLINE' && business.status === 'APPROVED'), filters);
 }
 
-export function approvedContact(id: string, businesses: Business[]): string | null {
+export function approvedContact(id: string, businesses: (Pick<Business, 'id'> & Partial<Pick<Business, 'status' | 'whatsapp'>>)[]): string | null {
   const contact = businesses.find((business) => business.id === id && business.status === 'APPROVED')?.whatsapp;
   return contact && /^\+?[1-9]\d{6,14}$/.test(contact) ? contact.replace(/\D/g, '') : null;
 }

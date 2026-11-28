@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { mapBusinessSchema, fetchMapBusinesses } from './map-businesses';
-import { nearbyMapRows } from './nearby-businesses';
+import { fetchNearbyBusinesses, nearbyMapRows } from './nearby-businesses';
 
 const row = { id: 'one', name: 'One', slug: 'one', tagline: 'Local',
   logo_image: 'https://example.test/logo.png', cover_image: 'https://example.test/cover.png',
@@ -28,12 +28,10 @@ test('historical aliases normalize once; canonical null wins and malformed canon
   assert.equal(mapBusinessSchema.safeParse(rest).success, false);
 });
 
-test('nearby converts to the same canonical map contract without losing coordinates or distance', () => {
-  const rows = nearbyMapRows([{ ...row, story: 'Story', whatsapp: '+573001234567',
-    status: 'APPROVED', created_at: null, updated_at: null, views_count: 0,
-    modality: 'PHYSICAL', latitude: 0, longitude: 0,
-    category: { id: 'food', name: 'Food', slug: 'food' } }]);
-  assert.deepEqual(rows, [row]);
+test('nearby converts exact RPC rows to the canonical map contract without losing images, coordinates or distance', async () => {
+  const rows = await fetchNearbyBusinesses({ location: { lat: 0, lng: 0 }, radiusKm: 1, categoryId: null, search: '' },
+    new AbortController().signal, async () => Response.json({ success: true, data: [row] }));
+  assert.deepEqual(nearbyMapRows(rows), [row]);
 });
 
 test('production marker and preview consume canonical image fields', () => {

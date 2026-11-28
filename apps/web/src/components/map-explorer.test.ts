@@ -284,6 +284,7 @@ test('browser adapter uses native clustering, unclustered DOM selection, source 
     off(name: string, handler: () => void) { this.handlers.get(name)?.delete(handler); }
     emit(name: string) { for (const handler of this.handlers.get(name) ?? []) handler(); }
     addControl() {}
+    getStyle() { return { layers: [] }; }
     addSource(_id: string, source: Record<string, unknown>) { sources.push(source); }
     addLayer(layer: Record<string, unknown>) { layers.push(layer); }
     getSource() { return sources.length ? { setData(value: typeof data) { data = value; }, getClusterExpansionZoom: () => expansion } : undefined; }

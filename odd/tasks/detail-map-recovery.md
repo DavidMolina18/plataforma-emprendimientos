@@ -1,6 +1,6 @@
 # Restore business details and resilient maps
 
-Status: authorized bounded MAP-03 OSM provider/theme implementation completed and checked offline on 2026-11-27. Parent confirmed readback of the reopened actual tracker and full mirror #129 before releasing source edits. Prior layout/resize implementation and completed DETAIL-01, SPATIAL-02 and MAP-03 history remain preserved. Browser/deployed verification and parent assessment remain pending; no review has started.
+Status: MAP-03 OpenFreeMap follow-up implemented offline after parent readback on 2026-11-27. Prior history and worker #166 preserved. Browser/deployment/assessment pending; no review started.
 
 Relative locator: `odd/tasks/detail-map-recovery.md`
 Full-document memory mirror: project `plataforma-emprendimientos`, topic `odd/detail-map-recovery/tasks`.
@@ -318,6 +318,38 @@ All three exact commands above ran separately in the foreground after final sour
 
 Changed paths for this unit: `apps/web/src/components/map-style.ts`, `MapExplorer.tsx`, `LocationPicker.tsx`, `map-style.test.ts`, `apps/web/src/app/globals.css`, and this tracker/full mirror #129. All earlier dirty hunks remain; separate worker tracker/mirror #166 is untouched. Skills loaded from the two exact user-supplied paths (`skill_resolution: paths-injected`). No install, dependency/configuration/referrer change, environment/credential access, remote/private service, tile probe, browser harness/server/build, commit, SDD or review occurred. The existing rollback boundary and OSM policy limitations above remain applicable.
 
+## MAP-03 reopened: OpenFreeMap dark vector and baseline-only POI hiding (2026-11-27)
+
+### Decision and verified preparation
+
+Authorized now: replace shared raster/inversion with `https://tiles.openfreemap.org/styles/dark` in both maps after confirmed parent readback. Preserve all prior history and worker mirror #166.
+
+- Both consumers already pass `MAP_STYLE` through `mountSizedMap`. Its load listener precedes Explorer application installation. No web-source `setStyle()` or `style.load` exists: initial load suffices; no reload machinery.
+- Official dark JSON: public HTTP 200, v8, 47 layers, zero case-insensitive `poi` IDs. Requested hiding is currently a safe no-op; never broaden to road/neighborhood labels. Sources include vector OpenMapTiles and low-zoom Natural Earth raster plus glyphs/sprite.
+- https://openfreemap.org/ and https://openfreemap.org/quick_start/ currently document free/no-key/no-registration public hosting, commercial use, required attribution and no SLA. No permanence promise. Context7 served current MapLibre visibility API docs, not indexed 6.17.0 docs.
+
+### Bounded acceptance and implementation sequence
+
+1. [x] Replace shared style with exact URL; remove globals canvas filter and both `dark-void-map` tokens. Preserve host sizing, control-icon styling, expanded attribution and Spanish UI.
+2. [x] Shared load hook safely scans `getStyle().layers` BEFORE app installation; only `id.toLowerCase().includes('poi')` triggers `setLayoutProperty(id, 'visibility', 'none')`. No removal. Preserve roads/neighborhoods, platform GeoJSON/clusters/radius and DOM logos/counts.
+3. [x] Update style/CSS tests and affected doubles. Cover mixed-case/mid-ID matches, absent/empty/no-match layers, untouched nonmatches, pre-load safety, shared ordering in both paths, recovery/remount/cleanup and existing timer/worker/nearby/selection regressions.
+
+Paths: shared style/lifecycle, both host components, globals CSS, style/lifecycle tests and narrowly affected adapter doubles. Ordinary regression mode, not mandated RED-first TDD. Run separately from root:
+
+```powershell
+pnpm.cmd --filter @plataforma/api exec tsx --tsconfig ../web/tsconfig.json --test ../web/src/components/map-explorer.test.ts ../web/src/components/nearby-discovery.test.ts ../web/src/components/location-picker.test.ts ../web/src/components/map-lifecycle.test.ts ../web/src/components/map-style.test.ts
+pnpm.cmd --filter @plataforma/web exec tsc --noEmit --incremental false
+git diff --check
+```
+
+Baseline: clean Git; above tests 39/39 pass, web typecheck and whitespace exit 0 on unchanged app. Tracker/mirror reconciled before writes: length46658/FNV1a3734471331. Both supplied skills loaded. #166 read only.
+
+Boundary: fake maps must verify real shared load ordering; browser/WebGL/provider delivery/interaction remains pending. No installs, servers/builds, credentials/env, private services, tile probes, commits, review or SDD.
+
+Rollback: only provider URL, POI helper/load call, filter/token removal and matching tests; retain prior independent work and #166.
+
 ## Next
 
-Hand off the implemented provider/theme candidate, fresh receipts and final tracker/full mirror #129 readbacks to the parent. Preserve completed unrelated work and separate worker tracker #166. Browser verification, exact deployed diagnosis and parent assessment remain pending; parent handles any native review at the final boundary without reusing consent for earlier bytes.
+Receipt: focused 40/40 pass; web typecheck and whitespace exit 0 (LF/CRLF warnings). Initial typecheck narrowing fixed; final rerun clean. Detailed evidence #182. Browser pending.
+
+Parent assesses new candidate and readbacks; no prior review consent applies.
