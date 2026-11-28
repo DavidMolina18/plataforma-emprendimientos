@@ -19,6 +19,7 @@ import { AuthLoading } from './AuthLoading';
 import { LogoutButton } from './LogoutButton';
 import { performLogout } from './logout-navigation';
 import { AuthControlsTransition } from './AuthControlsTransition';
+import { CommandSearchModal } from './CommandSearchModal';
 
 const NAV_LINKS = [
   { href: '/', label: 'Explorar', icon: Compass },
@@ -111,7 +112,7 @@ export function Navbar() {
               <div className="w-9 h-9 rounded-xl bg-carbon border border-slateVeil flex items-center justify-center text-tealPulse group-hover:border-electricCyan/60 transition-colors shadow-inner">
                 <Sparkles className="w-4 h-4 text-tealPulse group-hover:rotate-12 transition-transform duration-300" />
               </div>
-              <span className="font-extrabold text-lg sm:text-xl tracking-tight text-luminous">
+              <span className="max-[380px]:hidden md:max-lg:hidden font-extrabold text-lg sm:text-xl tracking-tight text-luminous">
                 Plataforma<span className="text-tealPulse">.</span>
               </span>
             </Link>
@@ -149,6 +150,8 @@ export function Navbar() {
               })}
             </nav>
           </div>
+
+          <CommandSearchModal />
 
           {/* Right: Auth Action Buttons / Profile (Desktop) */}
           <div className="hidden md:flex h-12 w-[19rem] lg:w-[21rem] shrink-0 items-center justify-end">

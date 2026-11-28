@@ -1,11 +1,14 @@
-import { fetchApprovedBusinesses } from '../lib/api';
+import { Suspense } from 'react';
+import { fetchApprovedBusinesses, fetchCategories } from '../lib/api';
 import { CatalogExplorer } from '../components/CatalogExplorer';
+import { parseCategoryDirectory } from '../components/catalog-category';
 import { Compass } from 'lucide-react';
 
 export const revalidate = 30;
 
 export default async function HomePage() {
-  const initialBusinesses = await fetchApprovedBusinesses();
+  const [initialBusinesses, directory] = await Promise.all([fetchApprovedBusinesses(), fetchCategories()]);
+  const categories = parseCategoryDirectory(directory);
 
   return (
     <main className="min-h-screen bg-canvas text-luminous relative overflow-hidden">
@@ -39,7 +42,9 @@ export default async function HomePage() {
       </section>
 
       {/* Interactive Catalog with Search, Filters and Animated Cascading Grid */}
-      <CatalogExplorer initialBusinesses={initialBusinesses} />
+      <Suspense fallback={<p role="status" className="py-8 text-center text-mist">Cargando catálogo...</p>}>
+        <CatalogExplorer initialBusinesses={initialBusinesses} categories={categories} />
+      </Suspense>
     </main>
   );
 }

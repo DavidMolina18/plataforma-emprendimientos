@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Search, Target, X } from 'lucide-react';
@@ -9,18 +10,22 @@ import { API_BASE } from '../lib/api';
 import { CategoryFilter } from './CategoryFilter';
 import { BusinessGrid } from './BusinessGrid';
 import { catalogDiscoveryRows, createNearbyDiscovery, emptyNearbyState } from './nearby-discovery';
+import { catalogCategoryUrl, resolveCatalogCategory } from './catalog-category';
+import type { SpotlightCategory } from '../lib/spotlight-search';
 
 const MapExplorer = dynamic(() => import('./MapExplorer'), { ssr: false,
   loading: () => <p role="status" className="p-6 text-mist">Cargando mapa...</p> });
 
 interface CatalogExplorerProps {
   initialBusinesses: Business[];
+  categories: SpotlightCategory[];
 }
 
-export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
+export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplorerProps) {
+  const queryParams = useSearchParams().toString();
+  const { id: selectedCategory, invalid: invalidCategory } = resolveCatalogCategory(queryParams, categories);
   const [businesses, setBusinesses] = useState<Business[]>(initialBusinesses);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'map'>('grid');
   const reducedMotion = useReducedMotion();
   const [isLoadingCategory, setIsLoadingCategory] = useState(false);
@@ -33,7 +38,9 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
     nearbySession.current = current;
     return () => { current.dispose(); nearbySession.current = null; };
   }, []);
-  useEffect(() => { nearbySession.current?.setFilters({ categoryId: selectedCategory, search: searchQuery }); }, [selectedCategory, searchQuery]);
+  useEffect(() => {
+    if (!invalidCategory) nearbySession.current?.setFilters({ categoryId: selectedCategory, search: searchQuery });
+  }, [selectedCategory, searchQuery, invalidCategory]);
   useEffect(() => {
     if (nearby.userLocation) {
       categoryRequest.current++;
@@ -43,22 +50,7 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
   }, [nearby.userLocation]);
   useEffect(() => () => { categoryRequest.current++; categoryAbort.current?.abort(); }, []);
 
-  // Extract unique categories from businesses or their relations
-  const categories = useMemo(() => {
-    const map = new Map<string, string>();
-    initialBusinesses.forEach((b) => {
-      if (b.category && b.category.id) {
-        map.set(b.category.id, b.category.name);
-      } else if (b.category_id) {
-        map.set(b.category_id, 'Categoría');
-      }
-    });
-    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [initialBusinesses]);
-
-  // Handle category selection
-  const handleSelectCategory = async (categoryId: string | null, forceNormal = false) => {
-    setSelectedCategory(categoryId);
+  const loadCategory = useCallback(async (categoryId: string | null, forceNormal = false) => {
     if (nearby.userLocation && !forceNormal) return;
     const generation = ++categoryRequest.current;
     categoryAbort.current?.abort();
@@ -86,6 +78,27 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
       } finally {
         if (generation === categoryRequest.current) setIsLoadingCategory(false);
       }
+  }, [initialBusinesses, nearby.userLocation]);
+
+  useEffect(() => {
+    if (invalidCategory || selectedCategory === null) {
+      categoryRequest.current++;
+      categoryAbort.current?.abort();
+      setIsLoadingCategory(false);
+      if (!invalidCategory) setBusinesses(initialBusinesses);
+      return;
+    }
+    // Each effect setup owns a fresh request, including Strict Mode cleanup/setup replay.
+    void loadCategory(selectedCategory);
+  }, [selectedCategory, invalidCategory, loadCategory, initialBusinesses]);
+
+  const handleSelectCategory = (categoryId: string | null) => {
+    const slug = categoryId ? categories.find((category) => category.id === categoryId)?.slug : null;
+    if (slug === undefined) return;
+    const next = catalogCategoryUrl(window.location.href, slug);
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.pushState(null, '', next);
+    }
   };
 
   // Filter businesses locally by search query
@@ -95,7 +108,7 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
 
   const resetNearby = () => {
     nearbySession.current?.reset();
-    void handleSelectCategory(selectedCategory, true);
+    if (!invalidCategory) void loadCategory(selectedCategory, true);
   };
 
   return (
@@ -117,7 +130,7 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
 
       {/* Category Filter */}
       <div className="mb-6 flex flex-wrap items-center justify-center gap-2">
-        <button type="button" disabled={nearby.isLocating} aria-busy={nearby.isLocating} aria-pressed={Boolean(nearby.userLocation)}
+        <button type="button" disabled={nearby.isLocating || invalidCategory} aria-busy={nearby.isLocating} aria-pressed={Boolean(nearby.userLocation)}
           onClick={() => nearbySession.current?.locate(navigator.geolocation)}
           className="flex items-center gap-2 rounded-full border border-electricCyan px-4 py-2 text-electricCyan disabled:opacity-50 focus-visible:outline focus-visible:outline-electricCyan">
           <Target aria-hidden="true" className="h-4 w-4" />{nearby.isLocating ? 'Buscando ubicación...' : 'Cerca de mí'}
@@ -153,7 +166,10 @@ export function CatalogExplorer({ initialBusinesses }: CatalogExplorerProps) {
 
       {/* Discovery Grid */}
       <div className="mt-6">
-        {viewMode === 'map' ? <MapExplorer businesses={initialBusinesses} nearby={nearby.userLocation ? nearby : null} onNearbyRetry={() => nearbySession.current?.retry()} categoryId={selectedCategory} search={searchQuery} onGrid={() => setViewMode('grid')} /> : <BusinessGrid
+        {invalidCategory ? <p role="status" className="py-8 text-center text-mist">
+          La categoría no está disponible. <button type="button" onClick={() => handleSelectCategory(null)}
+            className="rounded text-electricCyan underline focus-visible:outline focus-visible:outline-electricCyan">Ver todas las categorías</button>
+        </p> : viewMode === 'map' ? <MapExplorer businesses={initialBusinesses} nearby={nearby.userLocation ? nearby : null} onNearbyRetry={() => nearbySession.current?.retry()} categoryId={selectedCategory} search={searchQuery} onGrid={() => setViewMode('grid')} /> : <BusinessGrid
           businesses={filteredBusinesses}
           isLoading={nearby.userLocation ? nearby.loading : isLoadingCategory}
         />}

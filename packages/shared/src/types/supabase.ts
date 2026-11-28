@@ -247,6 +247,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      search_businesses_spotlight: {
+        Args: { p_query: string; p_limit: number }
+        // Opaque transport rows; the deployed SQL projection is not locally available.
+        Returns: Json[]
+      }
       get_nearby_businesses: {
         Args: {
           user_lat: number
