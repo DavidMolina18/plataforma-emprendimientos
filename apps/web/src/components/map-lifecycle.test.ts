@@ -8,6 +8,7 @@ import { MAP_STYLE } from './map-style';
 
 function harness() {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const originalObserver = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver');
   const windowHandlers = new Set<() => void>();
   const observers: { callback: () => void; disconnected: boolean }[] = [];
@@ -61,6 +62,9 @@ function harness() {
     }
     getBounds() { return { getWest: () => -76, getEast: () => -75, getSouth: () => 5, getNorth: () => 7 }; }
     getSource() { return { setData() {} }; }
+    isSourceLoaded() { return true; }
+    getCenter() { return { lng: -75 }; }
+    querySourceFeatures() { return []; }
   }
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
     addEventListener(_name: string, callback: () => void) { windowHandlers.add(callback); },
@@ -68,6 +72,10 @@ function harness() {
     matchMedia: () => ({ matches: true }),
     requestAnimationFrame(callback: FrameRequestCallback) { const id = nextFrame++; frames.set(id, callback); return id; },
     cancelAnimationFrame(id: number) { frames.delete(id); },
+    setTimeout, clearTimeout,
+  } });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    addEventListener() {}, removeEventListener() {}, visibilityState: 'visible',
   } });
   Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class {
     entry: typeof observers[number];
@@ -94,6 +102,7 @@ function harness() {
     resize() { for (const observer of observers) if (!observer.disconnected) observer.callback(); },
     restore() {
       if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow); else Reflect.deleteProperty(globalThis, 'window');
+      if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument); else Reflect.deleteProperty(globalThis, 'document');
       if (originalObserver) Object.defineProperty(globalThis, 'ResizeObserver', originalObserver); else Reflect.deleteProperty(globalThis, 'ResizeObserver');
     },
   };

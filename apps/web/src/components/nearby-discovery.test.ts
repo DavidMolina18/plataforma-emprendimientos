@@ -198,7 +198,7 @@ test('grid and map share server rows without catalog search reinterpretation and
   const mapSource = readFileSync(new URL('./MapExplorer.tsx', import.meta.url), 'utf8');
   const cardSource = readFileSync(new URL('./BusinessCard.tsx', import.meta.url), 'utf8');
   assert.match(catalogSource, /catalogDiscoveryRows\(/);
-  assert.match(catalogSource, /businesses=\{initialBusinesses\} nearby=\{nearby.userLocation \? nearby : null\}/);
+  assert.match(catalogSource, /businesses=\{businesses\} dropsOnly=\{dropsOnly\} nearby=\{nearby.userLocation \? nearby : null\}/);
   assert.match(catalogSource, /onClick=\{\(\) => nearbySession.current\?\.locate\(navigator.geolocation\)\}/);
   assert.match(catalogSource, /Cerca de mí/);
   assert.match(catalogSource, /\[1, 3, 5, null\]/);
@@ -263,6 +263,9 @@ function mapHarness() {
     addLayer(input: { id: string }) { this.layers.add(input.id); }
     removeLayer(id: string) { this.layers.delete(id); }
     getBounds() { return { getWest: () => -1, getEast: () => 1, getSouth: () => -1, getNorth: () => 1 }; }
+    getCenter() { return { lng: 0 }; }
+    isSourceLoaded() { return true; }
+    querySourceFeatures() { return []; }
     flyTo(options: FakeMap['camera'][number]) { this.camera.push(options); this.emit('moveend'); }
     stop() { this.stopped++; this.emit('moveend'); }
     resize() {}
@@ -270,8 +273,11 @@ function mapHarness() {
   }
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
     matchMedia: () => ({ matches: false }), requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+    addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout,
   } });
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => new Element() } });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    createElement: () => new Element(), addEventListener() {}, removeEventListener() {},
+  } });
   Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class { observe() {} disconnect() {} } });
   return { native, markers, library: { setWorkerUrl() {}, Map: FakeMap, Marker: FakeMarker, NavigationControl: class {}, AttributionControl: class {} } as unknown as typeof import('maplibre-gl'),
     restore() { for (const [key, descriptor] of Object.entries(originals)) {
@@ -314,6 +320,7 @@ test('nearby map accepts pre-load rows and owns source, camera, circle and user 
     session.setNearby(nearbyInput(null)); assert.equal(map.camera.length, cameraCount);
     Object.defineProperty(globalThis, 'window', { configurable: true, value: {
       matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+      addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout,
     } });
     session.setNearby(nearbyInput(1)); assert.equal(map.camera.at(-1)?.duration, 0);
     session.retry(); session.setFilters({ categoryId: 'different', search: 'server-only' }); map.emit('moveend');

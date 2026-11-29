@@ -1,4 +1,5 @@
 import type { BusinessGalleryImage } from '@plataforma/shared';
+import type { DropMetadata } from '../lib/business-drops';
 export type { BusinessAnalytics, BusinessGalleryImage } from '@plataforma/shared';
 
 export interface Category {
@@ -8,7 +9,7 @@ export interface Category {
   created_at?: string | null;
 }
 
-export interface Business {
+export interface Business extends DropMetadata {
   distance_meters?: number | null;
   modality?: 'PHYSICAL' | 'HYBRID' | 'ONLINE';
   latitude?: number | null;
@@ -34,7 +35,7 @@ export interface Business {
 }
 
 /** Public cards need presentation data, not a full business detail/contact record. */
-export type CatalogBusiness = Pick<Business,
+export type CatalogBusiness = DropMetadata & Pick<Business,
   'id' | 'name' | 'slug' | 'tagline' | 'logo_image' | 'cover_image' | 'category' | 'distance_meters'>;
 
 export interface ApiResponse<T> {

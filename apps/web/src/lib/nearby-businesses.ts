@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { API_BASE } from './api';
+import { dropMetadataShape, normalizeDropMetadata } from './business-drops';
 import type { DiscoveryFilters, MapBusiness } from './map-businesses';
 
 export type UserLocation = { lat: number; lng: number };
@@ -10,6 +11,7 @@ const nullableText = z.string().nullish().transform((value) => value ?? null);
 
 /** The nearby RPC is a flat public projection, not a business detail response. */
 export const nearbyBusinessSchema = z.object({
+  ...dropMetadataShape,
   id: z.string().trim().min(1), name: z.string().trim().min(1), slug: z.string().trim().min(1),
   tagline: presentationText, logo_image: nullableText, cover_image: nullableText,
   category_id: z.string().min(1).nullish().transform((value) => value ?? null),
@@ -36,7 +38,7 @@ export function nearbyQuery(query: NearbyQuery): string {
 
 export async function fetchNearbyBusinesses(query: NearbyQuery, signal: AbortSignal, send: typeof fetch = fetch): Promise<NearbyBusiness[]> {
   const response = await send(`${API_BASE}/businesses/nearby?${nearbyQuery(query)}`, {
-    signal, credentials: 'omit', headers: { Accept: 'application/json' },
+    signal, cache: 'no-store', credentials: 'omit', headers: { Accept: 'application/json' },
   });
   if (!response.ok) throw new Error(`No se pudieron cargar los emprendimientos cercanos (${response.status}).`);
   let body: unknown;
@@ -55,5 +57,6 @@ export function nearbyMapRows(rows: NearbyBusiness[]): MapBusiness[] {
     address: row.address, delivery_zones: row.delivery_zones,
     category_id: row.category_id ?? '', category_name: row.category_name, category_slug: row.category_slug,
     lat: row.lat, lng: row.lng, distance_meters: row.distance_meters,
+    ...normalizeDropMetadata(row),
   }));
 }

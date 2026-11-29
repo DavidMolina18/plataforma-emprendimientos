@@ -6,6 +6,7 @@ import { ArrowLeft, Eye, MapPin, Store } from 'lucide-react';
 import { fetchBusinessBySlug } from '../../../lib/api';
 import { WhatsAppButton } from '../../../components/WhatsAppButton';
 import { ProductGallery } from '../../../components/ProductGallery';
+import { DropBadge } from '../../../components/DropBadge';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -184,6 +185,7 @@ export default async function BusinessProfilePage({ params }: PageProps) {
 
         {/* Storytelling Section */}
         <section className="mt-12 sm:mt-16 max-w-3xl">
+          <DropBadge business={business} businessId={business.id} variant="banner" />
           <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-tealPulse mb-3">
             <span className="w-2 h-2 rounded-full bg-tealPulse" />
             Nuestra Historia

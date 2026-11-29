@@ -4,6 +4,7 @@ import { createViewportController, mapFeatures, reconcileMarkers, visibleMarkerT
 import { radiusCircle, type NearbyMapInput } from './nearby-map';
 import { mountSizedMap, type MapIssue } from './map-lifecycle';
 import { MAP_STYLE } from './map-style';
+import { activeDrop, dropRows, watchDropClock } from '../lib/business-drops';
 
 const SOURCE = 'discovery-businesses';
 
@@ -11,6 +12,41 @@ export function safeMapImage(value: string | null): string | null {
   if (!value) return null;
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : null; }
   catch { return null; }
+}
+
+/** Update retained native markers without touching MapLibre's positioning transform. */
+export function updateDropMarker(element: HTMLElement, row: MapBusiness, now: number) {
+  const document = element.ownerDocument;
+  const signature = JSON.stringify([row.name, safeMapImage(row.logo_image)]);
+  if (element.dataset.avatar !== signature) {
+    element.dataset.avatar = signature;
+    element.querySelector('[data-avatar]')?.remove();
+    const avatar = document.createElement('span');
+    avatar.dataset.avatar = '';
+    avatar.className = 'block h-full w-full overflow-hidden rounded-full';
+    avatar.textContent = row.name.slice(0, 2);
+    const url = safeMapImage(row.logo_image);
+    if (url) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.referrerPolicy = 'no-referrer';
+      Object.assign(image.style, { width: '100%', height: '100%', objectFit: 'cover' });
+      image.onerror = () => { image.remove(); avatar.textContent = row.name.slice(0, 2); };
+      image.src = url;
+      avatar.replaceChildren(image);
+    }
+    element.appendChild(avatar);
+  }
+  const drop = activeDrop(row, now);
+  let halo = element.querySelector<HTMLElement>('[data-drop-halo]');
+  if (drop && !halo) {
+    halo = document.createElement('span');
+    halo.dataset.dropHalo = '';
+    halo.setAttribute('aria-hidden', 'true');
+    halo.className = 'pointer-events-none absolute -inset-2 rounded-full border-2 border-electricCyan shadow-[0_0_16px_#33ddff,0_0_24px_#fbbf24] motion-safe:animate-pulse';
+    element.appendChild(halo);
+  } else if (!drop) halo?.remove();
+  element.setAttribute('aria-label', `Ver ${row.name}${drop ? `, Drop activo: ${drop.title}` : ''}`);
 }
 
 /** Browser adapter; injected native library keeps module evaluation server-safe. */
@@ -30,17 +66,24 @@ export function createMapExplorerSession(
   let userMarker: Marker | undefined;
   let radiusInstalled = false;
   let cameraKey: string | undefined;
+  let rawState: ExplorerState = { rows: [], loading: true, error: null };
+  let stopClock: (() => void) | undefined;
   const markers = new Map<string, Marker>();
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clearMarkers = () => { for (const marker of markers.values()) marker.remove(); markers.clear(); };
-  const publish = (state: ExplorerState) => {
+  const applyState = () => {
     if (disposed) return;
     revision++;
-    rows = state.rows;
-    clearMarkers();
+    rows = dropRows(rawState.rows, Boolean(filters.dropsOnly), Date.now());
     const source = map?.getSource(SOURCE) as GeoJSONSource | undefined;
     source?.setData(mapFeatures(rows));
-    callbacks.publish(state);
+    callbacks.publish({ ...rawState, rows });
+    syncMarkers();
+  };
+  const publish = (state: ExplorerState) => {
+    rawState = state;
+    stopClock?.();
+    stopClock = watchDropClock(state.rows, applyState, window, document);
   };
   const controller = createViewportController(publish, callbacks.request);
   const clearNearby = () => {
@@ -109,19 +152,8 @@ export function createMapExplorerSession(
       Object.assign(button.style, { background: 'transparent', color: '#08111b', fontSize: '12px', fontWeight: '700' });
     } else {
       const row = rows.find((item) => item.id === target.id)!;
-      button.setAttribute('aria-label', `Ver ${row.name}`);
-      Object.assign(button.style, { background: '#151b24', border: '2px solid #33ddff', color: '#fff', overflow: 'hidden' });
-      button.textContent = row.name.slice(0, 2);
-      const url = safeMapImage(row.logo_image);
-      if (url) {
-        const image = document.createElement('img');
-        image.alt = '';
-        image.referrerPolicy = 'no-referrer';
-        Object.assign(image.style, { width: '100%', height: '100%', objectFit: 'cover' });
-        image.onerror = () => { image.remove(); button.textContent = row.name.slice(0, 2); };
-        image.src = url;
-        button.replaceChildren(image);
-      }
+      Object.assign(button.style, { background: '#151b24', border: '2px solid #33ddff', color: '#fff' });
+      updateDropMarker(button, row, Date.now());
     }
     button.onclick = (event) => { event.stopPropagation(); activate(target); };
     return new library.Marker({ element: button }).setLngLat([target.lng, target.lat]).addTo(map!);
@@ -129,7 +161,7 @@ export function createMapExplorerSession(
   const syncMarkers = () => {
     if (!map || disposed || !loaded || !map.isSourceLoaded(SOURCE)) return;
     const center = map.getCenter().lng;
-    const targets = visibleMarkerTargets(map.querySourceFeatures(SOURCE), rows).map((target) => ({
+    const targets = visibleMarkerTargets(rows.length ? map.querySourceFeatures(SOURCE) : [], rows).map((target) => ({
       ...target, lng: target.lng + 360 * Math.round((center - target.lng) / 360),
     })).filter((target) => {
       const point = map!.project([target.lng, target.lat]);
@@ -141,6 +173,9 @@ export function createMapExplorerSession(
       if (target.clusterId !== undefined) {
         element.textContent = String(target.count);
         element.setAttribute('aria-label', `Ampliar grupo de ${target.count} emprendimientos`);
+      } else {
+        const row = rows.find((item) => item.id === target.id);
+        if (row) updateDropMarker(element, row, Date.now());
       }
       // Retained cluster targets can change count, position and expansion destination.
       element.onclick = (event) => { event.stopPropagation(); activate(target); };
@@ -166,6 +201,11 @@ export function createMapExplorerSession(
     disposed = true;
     revision++;
     controller.dispose();
+    stopClock?.();
+    window.removeEventListener('focus', restore);
+    window.removeEventListener('pageshow', restore);
+    window.removeEventListener('business-drops-changed', restore);
+    document.removeEventListener('visibilitychange', visible);
     clearMarkers();
     clearNearby();
     unmountMap?.();
@@ -190,8 +230,14 @@ export function createMapExplorerSession(
     if (issue === 'webgl') callbacks.failure();
     else callbacks.status?.(issue);
   });
+  const restore = () => { if (!disposed) { applyState(); schedule(0); } };
+  const visible = () => { if (document.visibilityState === 'visible') restore(); };
+  window.addEventListener('focus', restore);
+  window.addEventListener('pageshow', restore);
+  window.addEventListener('business-drops-changed', restore);
+  document.addEventListener('visibilitychange', visible);
   if (nearby) publish(nearby.state);
-  return { dispose, retry: () => schedule(0), setFilters(next: DiscoveryFilters) { filters = next; schedule(); },
+  return { dispose, retry: () => schedule(0), setFilters(next: DiscoveryFilters) { filters = next; applyState(); schedule(); },
     setNearby(next: NearbyMapInput | null) {
       if (disposed) return;
       const wasNearby = Boolean(nearby);

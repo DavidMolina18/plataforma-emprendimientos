@@ -18,12 +18,24 @@ test('detail preserves approved data, optional category and canonical images, an
   const result = await fetchBusinessBySlug('café/one', async (input, init) => {
     assert.equal(new URL(String(input)).pathname, '/api/v1/businesses/caf%C3%A9%2Fone');
     assert.deepEqual(init?.headers, { Accept: 'application/json' });
+    assert.equal(init?.cache, 'no-store');
+    assert.equal(init?.next, undefined);
     return reply({ success: true, data: business })();
   });
   assert.equal(result?.slug, 'one');
   assert.equal(result?.category, null);
   assert.deepEqual(result?.gallery, []);
   assert.equal(result?.logo_image, null);
+});
+
+test('public detail retains nested drop fields and accepts legacy/null/invalid date metadata as inactive', async () => {
+  const drop = { id: 'drop', title: 'Oferta', description: 'Hasta agotar existencias', expires_at: '2099-01-01T10:00:00-03:00' };
+  const result = await fetchBusinessBySlug('one', reply({ success: true, data: { ...business, has_active_drop: true, active_drop: drop } }));
+  assert.deepEqual(result?.active_drop, drop);
+  for (const fields of [{}, { active_drop: null, has_active_drop: null },
+    { active_drop: { ...drop, expires_at: 'invalid' } }, { active_drop: { ...drop, expires_at: null } }]) {
+    assert.ok(await fetchBusinessBySlug('one', reply({ success: true, data: { ...business, ...fields } })));
+  }
 });
 
 test('only HTTP 404 is genuine absence; operational statuses must not become not-found', async () => {

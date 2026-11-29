@@ -62,10 +62,13 @@ test('homepage/query wiring has Suspense and no catalog key or nearby reset on U
   assert.doesNotMatch(home, /<CatalogExplorer key=/);
   assert.match(source, /useSearchParams\(\)\.toString\(\)/);
   assert.match(source, /window\.history\.pushState\(null, '', next\)/);
-  assert.match(source, /if \(nearby\.userLocation && !forceNormal\) return/);
+  // Public catalog data also drives the online rail while nearby spatial rows remain server-owned.
+  assert.match(source, /void loadCategory\(selectedCategory\)/);
+  assert.match(source, /catalogDiscoveryRows\(businesses, .*nearby\)/);
   assert.match(source, /La categoría no está disponible/);
   assert.doesNotMatch(source, /appliedCategory/);
-  assert.match(source, /if \(invalidCategory \|\| selectedCategory === null\)/);
+  assert.match(source, /if \(invalidCategory\) \{/);
+  assert.match(source, /cache: 'no-store'/);
   const select = source.slice(source.indexOf('const handleSelectCategory'), source.indexOf('// Filter businesses'));
   assert.doesNotMatch(select, /reset\(|setSearchQuery|setViewMode|locate\(/);
 });

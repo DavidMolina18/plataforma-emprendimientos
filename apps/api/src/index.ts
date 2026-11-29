@@ -6,6 +6,7 @@ import { errorMiddleware } from './middlewares/error.middleware';
 import { adminRouter, authRouter, businessRouter, searchRouter } from './modules';
 import { asyncHandler } from './utils/async-handler';
 import { ApiError } from './utils/api-error';
+import { dropsRouter } from './modules/business/business.drops';
 
 const app = express();
 
@@ -34,6 +35,7 @@ app.get(
 
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/businesses', businessRouter);
+app.use('/api/v1/drops', dropsRouter);
 app.use('/api/v1/search', searchRouter);
 app.use('/api/admin', adminRouter);
 

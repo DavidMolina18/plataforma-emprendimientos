@@ -31,6 +31,7 @@ import { EditBusinessModal } from '../../components/EditBusinessModal';
 import { EditBusinessLocationModal } from '../../components/EditBusinessLocationModal';
 import { shouldRedirectToLogin } from '../../components/logout-navigation';
 import { BusinessInsights } from '../../components/BusinessInsights';
+import { OwnerDrops } from '../../components/OwnerDrops';
 
 const containerVariants: Variants = {
   hidden: { opacity: 0 },
@@ -317,6 +318,7 @@ function DashboardSession() {
             </motion.section>
 
             {token && <BusinessInsights key={JSON.stringify([business.id, token])} business={business} token={token} />}
+            {token && <OwnerDrops business={business} token={token} />}
 
             {/* Existing sector and contact information */}
             <motion.section variants={itemVariants} className="grid grid-cols-1 md:grid-cols-2 gap-6">

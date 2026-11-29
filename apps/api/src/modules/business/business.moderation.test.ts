@@ -13,11 +13,13 @@ const database = {
     const query = {
       select(value: string) { call.select = value; return query; },
       eq(key: string, value: unknown) { call.filters[key] = value; return query; },
+      in(key: string, value: unknown[]) { call.filters[key] = value; return query; },
+      gt(key: string, value: unknown) { call.filters[`${key}>`] = value; return query; },
       single: async () => ({ data: { id: 'admin', role: call.filters.id }, error: null }),
       order() { return query; },
       then(resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) {
         return Promise.resolve({
-          data: [{ id: 'business', status: call.filters.status }],
+          data: table === 'business_drops' ? [] : [{ id: 'business', status: call.filters.status }],
           error: databaseError ? { message: 'isolated database failure' } : null,
         }).then(resolve, reject);
       },
@@ -83,9 +85,10 @@ test('admin listing validates status after authorization and keeps owner project
 test('no-status public category listing stays approved-only without owner projection', async () => {
   const category = 'a1234567-1234-4234-8234-123456789abc';
   assert.equal((await request(`?categoryId=${category}`)).status, 200);
-  assert.deepEqual(calls, [{ table: 'businesses', select: '*, category:categories(*)', filters: {
+  assert.deepEqual(calls.filter((call) => call.table === 'businesses'), [{ table: 'businesses', select: '*, category:categories(*)', filters: {
     status: 'APPROVED', category_id: category,
   } }]);
+  assert.equal(calls.filter((call) => call.table === 'business_drops').length, 1);
   assert.equal((await request('?categoryId=bad')).status, 400);
 });
 

@@ -12,6 +12,8 @@ import { BusinessGrid } from './BusinessGrid';
 import { catalogDiscoveryRows, createNearbyDiscovery, emptyNearbyState } from './nearby-discovery';
 import { catalogCategoryUrl, resolveCatalogCategory } from './catalog-category';
 import type { SpotlightCategory } from '../lib/spotlight-search';
+import { dropRows } from '../lib/business-drops';
+import { useDropClock } from '../lib/use-drop-clock';
 
 const MapExplorer = dynamic(() => import('./MapExplorer'), { ssr: false,
   loading: () => <p role="status" className="p-6 text-mist">Cargando mapa...</p> });
@@ -26,6 +28,7 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
   const { id: selectedCategory, invalid: invalidCategory } = resolveCatalogCategory(queryParams, categories);
   const [businesses, setBusinesses] = useState<Business[]>(initialBusinesses);
   const [searchQuery, setSearchQuery] = useState('');
+  const [dropsOnly, setDropsOnly] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'map'>('grid');
   const reducedMotion = useReducedMotion();
   const [isLoadingCategory, setIsLoadingCategory] = useState(false);
@@ -33,6 +36,7 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
   const categoryAbort = useRef<AbortController | null>(null);
   const [nearby, setNearby] = useState(emptyNearbyState);
   const nearbySession = useRef<ReturnType<typeof createNearbyDiscovery> | null>(null);
+  const now = useDropClock([...businesses, ...nearby.rows]);
   useEffect(() => {
     const current = createNearbyDiscovery(setNearby, { categoryId: null, search: '' });
     nearbySession.current = current;
@@ -41,22 +45,13 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
   useEffect(() => {
     if (!invalidCategory) nearbySession.current?.setFilters({ categoryId: selectedCategory, search: searchQuery });
   }, [selectedCategory, searchQuery, invalidCategory]);
-  useEffect(() => {
-    if (nearby.userLocation) {
-      categoryRequest.current++;
-      categoryAbort.current?.abort();
-      setIsLoadingCategory(false);
-    }
-  }, [nearby.userLocation]);
   useEffect(() => () => { categoryRequest.current++; categoryAbort.current?.abort(); }, []);
 
-  const loadCategory = useCallback(async (categoryId: string | null, forceNormal = false) => {
-    if (nearby.userLocation && !forceNormal) return;
+  const loadCategory = useCallback(async (categoryId: string | null) => {
     const generation = ++categoryRequest.current;
     categoryAbort.current?.abort();
     const controller = new AbortController();
     categoryAbort.current = controller;
-    setBusinesses(initialBusinesses);
     setIsLoadingCategory(true);
       try {
         const url = new URL(`${API_BASE}/businesses`);
@@ -64,6 +59,7 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
           url.searchParams.set('categoryId', categoryId);
         }
         const res = await fetch(url.toString(), {
+          cache: 'no-store',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         });
@@ -78,19 +74,37 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
       } finally {
         if (generation === categoryRequest.current) setIsLoadingCategory(false);
       }
-  }, [initialBusinesses, nearby.userLocation]);
+  }, []);
 
   useEffect(() => {
-    if (invalidCategory || selectedCategory === null) {
+    if (invalidCategory) {
       categoryRequest.current++;
       categoryAbort.current?.abort();
       setIsLoadingCategory(false);
-      if (!invalidCategory) setBusinesses(initialBusinesses);
       return;
     }
-    // Each effect setup owns a fresh request, including Strict Mode cleanup/setup replay.
+    // Refresh on mount/SPA restoration too; nearby still needs fresh online-rail data.
     void loadCategory(selectedCategory);
   }, [selectedCategory, invalidCategory, loadCategory, initialBusinesses]);
+
+  useEffect(() => {
+    const restore = () => {
+      if (invalidCategory) return;
+      if (nearby.userLocation) nearbySession.current?.retry();
+      void loadCategory(selectedCategory);
+    };
+    const visible = () => { if (document.visibilityState === 'visible') restore(); };
+    window.addEventListener('focus', restore);
+    window.addEventListener('pageshow', restore);
+    window.addEventListener('business-drops-changed', restore);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      window.removeEventListener('focus', restore);
+      window.removeEventListener('pageshow', restore);
+      window.removeEventListener('business-drops-changed', restore);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [invalidCategory, nearby.userLocation, selectedCategory, loadCategory]);
 
   const handleSelectCategory = (categoryId: string | null) => {
     const slug = categoryId ? categories.find((category) => category.id === categoryId)?.slug : null;
@@ -103,12 +117,12 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
 
   // Filter businesses locally by search query
   const filteredBusinesses = useMemo(() => {
-    return catalogDiscoveryRows(businesses, { categoryId: selectedCategory, search: searchQuery }, nearby);
-  }, [businesses, selectedCategory, searchQuery, nearby]);
+    return dropRows(catalogDiscoveryRows(businesses, { categoryId: selectedCategory, search: searchQuery }, nearby), dropsOnly, now);
+  }, [businesses, selectedCategory, searchQuery, nearby, dropsOnly, now]);
 
   const resetNearby = () => {
     nearbySession.current?.reset();
-    if (!invalidCategory) void loadCategory(selectedCategory, true);
+    if (!invalidCategory) void loadCategory(selectedCategory);
   };
 
   return (
@@ -130,6 +144,10 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
 
       {/* Category Filter */}
       <div className="mb-6 flex flex-wrap items-center justify-center gap-2">
+        <button type="button" aria-pressed={dropsOnly} onClick={() => setDropsOnly((value) => !value)}
+          className={`rounded-full border border-electricCyan px-4 py-2 focus-visible:outline focus-visible:outline-electricCyan ${dropsOnly ? 'bg-electricCyan text-deepInk' : 'text-electricCyan'}`}>
+          Drops activos
+        </button>
         <button type="button" disabled={nearby.isLocating || invalidCategory} aria-busy={nearby.isLocating} aria-pressed={Boolean(nearby.userLocation)}
           onClick={() => nearbySession.current?.locate(navigator.geolocation)}
           className="flex items-center gap-2 rounded-full border border-electricCyan px-4 py-2 text-electricCyan disabled:opacity-50 focus-visible:outline focus-visible:outline-electricCyan">
@@ -169,7 +187,7 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
         {invalidCategory ? <p role="status" className="py-8 text-center text-mist">
           La categoría no está disponible. <button type="button" onClick={() => handleSelectCategory(null)}
             className="rounded text-electricCyan underline focus-visible:outline focus-visible:outline-electricCyan">Ver todas las categorías</button>
-        </p> : viewMode === 'map' ? <MapExplorer businesses={initialBusinesses} nearby={nearby.userLocation ? nearby : null} onNearbyRetry={() => nearbySession.current?.retry()} categoryId={selectedCategory} search={searchQuery} onGrid={() => setViewMode('grid')} /> : <BusinessGrid
+        </p> : viewMode === 'map' ? <MapExplorer businesses={businesses} dropsOnly={dropsOnly} nearby={nearby.userLocation ? nearby : null} onNearbyRetry={() => nearbySession.current?.retry()} categoryId={selectedCategory} search={searchQuery} onGrid={() => setViewMode('grid')} /> : <BusinessGrid
           businesses={filteredBusinesses}
           isLoading={nearby.userLocation ? nearby.loading : isLoadingCategory}
         />}

@@ -15,7 +15,7 @@ let rows: Row[];
 let databaseError: boolean;
 let insertConflicts: number;
 const rpcCalls: { name: string; args: Row }[] = [];
-let mapResult: { lat: number; lng: number }[] | null;
+let mapResult: ({ lat: number; lng: number } & Row)[] | null;
 let rpcError: { code: string; message: string } | null;
 let throwRpc: boolean;
 
@@ -27,11 +27,14 @@ const database = {
     const query = {
       select(projection: string) { call.projection = projection; return query; },
       eq(key: string, value: unknown) { call.filters[key] = value; return query; },
+      in(key: string, value: unknown[]) { call.filters[key] = value; return query; },
+      gt(key: string, value: unknown) { call.filters[`${key}>`] = value; return query; },
       order() { return query; },
       limit() { return query; },
       insert(payload: Row) { call.operation = 'insert'; call.payload = payload; return query; },
       update(payload: Row) { call.operation = 'update'; call.payload = payload; return query; },
       async execute(single = false) {
+        if (table === 'business_drops') return { data: [], error: null };
         if (table === 'profiles') return {
           data: { id: call.filters.id, role: call.filters.id === 'admin' ? 'ADMIN' : 'ENTERPRISE_OWNER' }, error: null,
         };
@@ -108,6 +111,20 @@ async function request(path: string, method = 'GET', body?: Row, token?: string)
 }
 
 const createBody = { name: 'New business', story: 'A business story', whatsapp: '+14155552671', categoryId };
+
+test('map preserves every deployed active-drop field without table enrichment', async () => {
+  mapResult = [
+    { lat: 0, lng: 0, has_active_drop: true, active_drop_title: 'Today only',
+      active_drop_expires_at: '2026-11-30T12:00:00Z' },
+    { lat: 1, lng: 1, has_active_drop: false, active_drop_title: null, active_drop_expires_at: null },
+  ];
+  const response = await request('/map?minLng=-10&minLat=-10&maxLng=10&maxLat=10');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { success: true, data: mapResult });
+  assert.equal(calls.length, 0);
+  assert.equal(rpcCalls.length, 1);
+});
+
 function mutation(operation = 'update') {
   const call = calls.find((entry) => entry.table === 'businesses' && entry.operation === operation);
   assert.ok(call);

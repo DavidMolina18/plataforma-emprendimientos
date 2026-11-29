@@ -101,6 +101,18 @@ test('success preserves raw data including null, order, duplicates, and opaque r
   }
 });
 
+test('nearby preserves every deployed active-drop field without table enrichment', async () => {
+  result = [
+    { distance_meters: 0, has_active_drop: true, active_drop_title: 'Today only',
+      active_drop_expires_at: '2026-11-30T12:00:00Z' },
+    { distance_meters: 1, has_active_drop: false, active_drop_title: null, active_drop_expires_at: null },
+  ];
+  const response = await request('?lat=0&lng=0');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { success: true, data: result });
+  assert.equal(rpcCalls.length, 1);
+});
+
 test('requested Number coercion accepts blanks, whitespace, hexadecimal, scientific and singleton arrays', async () => {
   for (const [query, lat, lng] of [
     ['lat=&lng=%20', 0, 0],

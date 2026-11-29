@@ -259,11 +259,16 @@ test('browser adapter uses native clustering, unclustered DOM selection, source 
   const originals = Object.fromEntries(['window', 'document', 'ResizeObserver'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const elements: FakeElement[] = [];
   class FakeElement {
+    dataset: Record<string, string> = {};
+    ownerDocument = { createElement: () => new FakeElement() };
+    children: FakeElement[] = [];
     style: Record<string, string> = {};
     attrs: Record<string, string> = {};
     textContent = '';
     onclick?: (event: { stopPropagation(): void }) => void;
     setAttribute(key: string, value: string) { this.attrs[key] = value; }
+    appendChild(child: FakeElement) { this.children.push(child); }
+    querySelector(query: string) { return this.children.find((child) => (query === '[data-avatar]' ? 'avatar' : 'dropHalo') in child.dataset) ?? null; }
     replaceChildren() {}
     remove() {}
   }
@@ -308,8 +313,12 @@ test('browser adapter uses native clustering, unclustered DOM selection, source 
   }
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
     matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+    addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout,
   } });
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement() { const element = new FakeElement(); elements.push(element); return element; } } });
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    addEventListener() {}, removeEventListener() {},
+    createElement() { const element = new FakeElement(); elements.push(element); return element; },
+  } });
   Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: class { observe() {} disconnect() { disconnected++; } } });
   try {
     const library = { setWorkerUrl() {}, Map: FakeMap, Marker: FakeMarker, NavigationControl: class {}, AttributionControl: class {} } as unknown as typeof import('maplibre-gl');

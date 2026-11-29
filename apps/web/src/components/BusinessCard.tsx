@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { Store } from 'lucide-react';
 import type { CatalogBusiness } from '../types/business';
 import { formatDistance } from '../lib/formatDistance';
+import { DropBadge } from './DropBadge';
 
 interface BusinessCardProps {
   business: CatalogBusiness;
@@ -27,6 +28,7 @@ export function BusinessCard({ business }: BusinessCardProps) {
         className="group block min-w-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-electricCyan"
       >
         <div className="relative aspect-[3/4] rounded-xl overflow-hidden border border-carbon bg-carbon transition-all duration-300 shadow-lg shadow-black/40 group-hover:border-electricCyan/50 group-focus-visible:border-electricCyan/50 group-hover:shadow-[0_0_20px_rgba(51,221,255,0.12)] group-focus-visible:shadow-[0_0_20px_rgba(51,221,255,0.12)]">
+          <DropBadge business={business} />
           {/* Background / Logo Image */}
           {displayImage ? (
             <Image

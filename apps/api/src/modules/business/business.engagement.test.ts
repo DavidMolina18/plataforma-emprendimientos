@@ -30,6 +30,8 @@ const database = {
     const query = {
       select(projection: string, options?: Row) { call.projection = projection; call.options = options; return query; },
       eq(key: string, expected: unknown) { call.filters[key] = expected; return query; },
+      in(key: string, expected: unknown[]) { call.filters[key] = expected; return query; },
+      gt(key: string, expected: unknown) { call.filters[`${key}>`] = expected; return query; },
       is(key: string, expected: unknown) { call.filters[key] = expected; return query; },
       order(key: string, options: Row) { call.orders.push([key, options]); return query; },
       limit(count: number) { call.limit = count; return query; },
@@ -38,6 +40,7 @@ const database = {
       async execute(single = false) {
         const error = errorFor(table, call.operation);
         if (error) return { data: null, count: null, error };
+        if (table === 'business_drops') return { data: [], error: null };
         if (table === 'profiles') return { data: { id: call.filters.id, role: call.filters.id === 'admin' ? 'ADMIN' : 'ENTERPRISE_OWNER' }, error: null };
         if (table === 'whatsapp_clicks') return { data: null, count: clickCount, error: null };
         const source = table === 'businesses' ? businesses : images;

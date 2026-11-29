@@ -7,6 +7,7 @@ import { uploadImageToSupabase, type ImageFolder } from '../../services/storage.
 import { ApiError } from '../../utils/api-error';
 import { asyncHandler } from '../../utils/async-handler';
 import { featureError } from './business.gallery';
+import { enrichActiveDrops } from './business.drops';
 import type { MapBusinessesQuery, NearbyBusinessesQuery } from './business.validation';
 
 type Business = Tables<'businesses'>;
@@ -121,7 +122,7 @@ export const getAllApproved = asyncHandler(async (req: Request, res: Response): 
   const { data, error } = await query;
   if (error) throw ApiError.internal(error.message);
 
-  res.status(200).json({ success: true, data: data ?? [] });
+  res.status(200).json({ success: true, data: await enrichActiveDrops(data ?? []) });
 });
 
 /** Preserve the deployed nearby RPC's projection and distance ordering. */
@@ -194,6 +195,7 @@ export const getBySlug = asyncHandler(async (req: Request, res: Response): Promi
   const gallery = await detailQuery(supabase.rpc('public_business_gallery', { target_business: business.id }));
   if (gallery.error) throw featureError(gallery.error);
   if (gallery.data === null) throw ApiError.notFound('Business not found');
+  const [enrichedBusiness] = await enrichActiveDrops([business]);
 
   // supabase-js cannot express SQL-only increments in a plain update; the
   // RPC executes the atomic `views_count = coalesce(views_count, 0) + 1`.
@@ -223,7 +225,7 @@ export const getBySlug = asyncHandler(async (req: Request, res: Response): Promi
   // Report an increment only when the write acknowledged success.
   res.status(200).json({
     success: true,
-    data: { ...business, views_count: viewsCount, gallery: gallery.data },
+    data: { ...enrichedBusiness, views_count: viewsCount, gallery: gallery.data },
   });
 });
 

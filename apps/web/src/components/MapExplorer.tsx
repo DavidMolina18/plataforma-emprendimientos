@@ -13,13 +13,16 @@ import { nearbyMapRows } from '../lib/nearby-businesses';
 import { formatDistance } from '../lib/formatDistance';
 import type { NearbyMapInput } from './nearby-map';
 import type { MapIssue } from './map-lifecycle';
+import { dropRows } from '../lib/business-drops';
+import { useDropClock } from '../lib/use-drop-clock';
+import { DropBadge } from './DropBadge';
 
-interface Props { businesses: Business[]; nearby?: NearbyState | null; categoryId: string | null; search: string; onGrid(): void; onNearbyRetry?(): void }
+interface Props { businesses: Business[]; dropsOnly?: boolean; nearby?: NearbyState | null; categoryId: string | null; search: string; onGrid(): void; onNearbyRetry?(): void }
 
-export default function MapExplorer({ businesses, nearby = null, categoryId, search, onGrid, onNearbyRetry }: Props) {
+export default function MapExplorer({ businesses, dropsOnly = false, nearby = null, categoryId, search, onGrid, onNearbyRetry }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const session = useRef<ReturnType<typeof createMapExplorerSession> | null>(null);
-  const filters = useRef<DiscoveryFilters>({ categoryId, search });
+  const filters = useRef<DiscoveryFilters>({ categoryId, search, dropsOnly });
   const nearbyInput = useMemo<NearbyMapInput | null>(() => nearby?.userLocation ? {
     location: nearby.userLocation, radiusKm: nearby.radiusKm,
     state: { rows: nearbyMapRows(nearby.rows), loading: nearby.loading, error: nearby.error },
@@ -33,7 +36,8 @@ export default function MapExplorer({ businesses, nearby = null, categoryId, sea
   const [railOpen, setRailOpen] = useState(true);
   const closeButton = useRef<HTMLButtonElement>(null);
   const selectionTrigger = useRef<HTMLElement | null>(null);
-  const digital = useMemo(() => onlineBusinesses(businesses, { categoryId, search }), [businesses, categoryId, search]);
+  const now = useDropClock(businesses);
+  const digital = useMemo(() => dropRows(onlineBusinesses(businesses, { categoryId, search }), dropsOnly, now), [businesses, categoryId, search, dropsOnly, now]);
   const contact = selected ? approvedContact(selected.id, nearby?.userLocation ? nearby.rows : businesses) : null;
 
   useLayoutEffect(() => {
@@ -42,10 +46,10 @@ export default function MapExplorer({ businesses, nearby = null, categoryId, sea
   }, [nearbyInput]);
 
   useLayoutEffect(() => {
-    filters.current = { categoryId, search };
+    filters.current = { categoryId, search, dropsOnly };
     setSelected(null);
     session.current?.setFilters(filters.current);
-  }, [categoryId, search]);
+  }, [categoryId, search, dropsOnly]);
 
   useEffect(() => {
     let disposed = false;
@@ -100,6 +104,7 @@ export default function MapExplorer({ businesses, nearby = null, categoryId, sea
       <div className="space-y-2 p-3 sm:p-4">
         <button ref={closeButton} type="button" onClick={() => setSelected(null)} aria-label="Cerrar vista previa" className="float-right rounded-lg px-3 py-2 focus-visible:outline focus-visible:outline-electricCyan">Cerrar</button>
         <h2 className="text-lg font-bold">{selected.name}</h2>
+        <DropBadge business={selected} variant="map" />
         <p className="text-tealPulse">{selected.category_name}</p>
         {formatDistance(selected.distance_meters) && <p className="text-sm text-electricCyan">{formatDistance(selected.distance_meters)}</p>}
         {selected.address && <p className="text-sm">{selected.address}</p>}

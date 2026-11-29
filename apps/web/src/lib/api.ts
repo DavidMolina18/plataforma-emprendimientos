@@ -2,6 +2,7 @@ import type { ApiResponse, Business, Category } from '../types/business';
 import type { AdminBusiness, BusinessStatus, ModerationDecision } from '../types/business';
 import type { BusinessAnalytics, BusinessGalleryImage } from '../types/business';
 import { z } from 'zod';
+import { dropMetadataShape } from './business-drops';
 
 const RAW_API_URL =
   process.env.INTERNAL_API_URL ||
@@ -80,7 +81,7 @@ export async function fetchApprovedBusinesses(categoryId?: string): Promise<Busi
     }
 
     const response = await fetch(url.toString(), {
-      next: { revalidate: 30 },
+      cache: 'no-store',
       headers: {
         Accept: 'application/json',
       },
@@ -100,7 +101,7 @@ export async function fetchApprovedBusinesses(categoryId?: string): Promise<Busi
 
 export async function fetchBusinessBySlug(slug: string, send: typeof fetch = fetch): Promise<Business | null> {
   const response = await send(`${API_BASE}/businesses/${encodeURIComponent(slug)}`, {
-    next: { revalidate: 15 },
+    cache: 'no-store',
     headers: { Accept: 'application/json' },
   });
   // Only the API's actual absence response may select the route's not-found UI.
@@ -122,6 +123,7 @@ const galleryImageSchema = z.object({
   display_order: z.number().int().min(0).max(4),
 });
 const publicBusinessSchema = moderationBusinessSchema.omit({ owner_id: true }).extend({
+  ...dropMetadataShape,
   status: z.literal('APPROVED'),
   gallery: z.array(galleryImageSchema).max(5).nullish().transform((gallery) => gallery ?? []),
 });

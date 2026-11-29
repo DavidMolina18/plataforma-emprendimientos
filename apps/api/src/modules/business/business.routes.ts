@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createDrop, createDropSchema, deleteDrop, dropParamsSchema, requireDropOwner } from './business.drops';
 import { createBusinessSchema, updateBusinessSchema } from '@plataforma/shared';
 import { requireAuth } from '../../middlewares/auth.middleware';
 import { requireRole } from '../../middlewares/role.middleware';
@@ -53,6 +54,8 @@ businessRouter.get('/me', requireAuth, getMyBusiness);
 businessRouter.get('/me/analytics', analyticsNoStore, requireAuth, getBusinessAnalytics);
 businessRouter.patch('/me', requireAuth, validate(updateBusinessSchema), updateMyBusiness);
 businessRouter.patch('/:id', requireAuth, validate(businessIdParamsSchema, 'params'), validate(updateBusinessSchema), updateById);
+businessRouter.post('/:id/drops', requireAuth, validate(businessIdParamsSchema, 'params'), validate(createDropSchema), requireDropOwner, createDrop);
+businessRouter.delete('/:id/drops/:dropId', requireAuth, validate(dropParamsSchema, 'params'), requireDropOwner, deleteDrop);
 businessRouter.post('/:id/click-whatsapp', createClickLimiter(), validate(businessIdParamsSchema, 'params'), recordWhatsappClick);
 businessRouter.post('/:id/gallery', requireAuth, validate(businessIdParamsSchema, 'params'), requireGalleryOwner, uploadGalleryMultipart, uploadGallery);
 businessRouter.delete('/:id/gallery/:imageId', requireAuth, validate(galleryImageParams, 'params'), requireGalleryOwner, deleteGallery);
