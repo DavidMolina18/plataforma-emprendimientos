@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { motion } from 'framer-motion';
@@ -7,6 +8,8 @@ import { Store } from 'lucide-react';
 import type { CatalogBusiness } from '../types/business';
 import { formatDistance } from '../lib/formatDistance';
 import { DropBadge } from './DropBadge';
+import { BookmarkButton } from './BookmarkButton';
+import { DirectionsMenu } from './DirectionsMenu';
 
 interface BusinessCardProps {
   business: CatalogBusiness;
@@ -21,7 +24,7 @@ export function BusinessCard({ business }: BusinessCardProps) {
     <motion.div
       whileHover={{ scale: 1.03, y: -4 }}
       transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-      className="min-w-0"
+      className="relative min-w-0"
     >
       <Link
         href={`/emprendimientos/${business.slug}`}
@@ -72,6 +75,10 @@ export function BusinessCard({ business }: BusinessCardProps) {
           )}
         </div>
       </Link>
+      <div className="absolute right-2 top-2 z-10">
+        <BookmarkButton businessId={business.id} businessName={business.name} />
+      </div>
+      <div className="mt-3"><DirectionsMenu destination={business} /></div>
     </motion.div>
   );
 }

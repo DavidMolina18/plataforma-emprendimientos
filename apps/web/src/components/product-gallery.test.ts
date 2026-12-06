@@ -43,7 +43,7 @@ test('WhatsApp anchor retains safe original destination and all three profile ac
   assert.equal((button.match(/trackWhatsappClick\(businessId\)/g) ?? []).length, 1);
   assert.doesNotMatch(button, /preventDefault|onPointer|onKeyDown|await track/);
   const page = readFileSync(join(process.cwd(), '../web/src/app/emprendimientos/[slug]/page.tsx'), 'utf8');
-  assert.equal((page.match(/businessId=\{business.id\}/g) ?? []).length, 3);
+  assert.equal((page.match(/<WhatsAppButton\b[^>]*\bbusinessId=\{business.id\}/g) ?? []).length, 3);
   assert.doesNotMatch(page, /['"]use client['"]/);
   assert.match(page, /<ProductGallery key=\{business.id\}/);
 });

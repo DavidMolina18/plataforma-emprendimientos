@@ -9,7 +9,10 @@ const businessId = 'a1234567-1234-4234-8234-123456789abc';
 const missingId = 'b1234567-1234-4234-8234-123456789abc';
 const categoryId = 'c1234567-1234-4234-8234-123456789abc';
 type Row = Record<string, unknown>;
-type Call = { table: string; operation: string; filters: Row; payload?: Row; projection?: string };
+type Call = {
+  table: string; operation: string; filters: Row; payload?: Row; projection?: string;
+  ordering?: { column: string; options: { ascending: boolean } }[];
+};
 const calls: Call[] = [];
 let rows: Row[];
 let databaseError: boolean;
@@ -18,6 +21,7 @@ const rpcCalls: { name: string; args: Row }[] = [];
 let mapResult: ({ lat: number; lng: number } & Row)[] | null;
 let rpcError: { code: string; message: string } | null;
 let throwRpc: boolean;
+let activeDrops: Row[];
 
 // Install the fake boundary before requiring routes; never instantiate real clients.
 const database = {
@@ -29,12 +33,15 @@ const database = {
       eq(key: string, value: unknown) { call.filters[key] = value; return query; },
       in(key: string, value: unknown[]) { call.filters[key] = value; return query; },
       gt(key: string, value: unknown) { call.filters[`${key}>`] = value; return query; },
-      order() { return query; },
+      order(column: string, options: { ascending: boolean }) {
+        (call.ordering ??= []).push({ column, options });
+        return query;
+      },
       limit() { return query; },
       insert(payload: Row) { call.operation = 'insert'; call.payload = payload; return query; },
       update(payload: Row) { call.operation = 'update'; call.payload = payload; return query; },
       async execute(single = false) {
-        if (table === 'business_drops') return { data: [], error: null };
+        if (table === 'business_drops') return { data: activeDrops, error: null };
         if (table === 'profiles') return {
           data: { id: call.filters.id, role: call.filters.id === 'admin' ? 'ADMIN' : 'ENTERPRISE_OWNER' }, error: null,
         };
@@ -95,6 +102,7 @@ beforeEach(() => {
   mapResult = [{ lat: 0, lng: -73 }];
   rpcError = null;
   throwRpc = false;
+  activeDrops = [];
   rows = [{ id: businessId, owner_id: 'owner', slug: 'existing', status: 'APPROVED', views_count: 3,
     latitude: 12, longitude: 34, location: 'POINT(34 12)', delivery_zones: ['old'], modality: 'PHYSICAL' }];
 });
@@ -111,6 +119,51 @@ async function request(path: string, method = 'GET', body?: Row, token?: string)
 }
 
 const createBody = { name: 'New business', story: 'A business story', whatsapp: '+14155552671', categoryId };
+
+test('main list retains coordinate/address fields and category join through active-drop enrichment', async () => {
+  rows = [
+    { id: businessId, status: 'APPROVED', category_id: categoryId, category: { id: categoryId, name: 'Food' },
+      latitude: 0, longitude: 0, address: 'Zero coordinates', created_at: '2026-12-03T00:00:00Z' },
+    { id: missingId, status: 'APPROVED', category_id: categoryId, category: { id: categoryId, name: 'Food' },
+      latitude: null, longitude: null, address: null, created_at: '2026-12-01T00:00:00Z' },
+    { id: 'pending', status: 'PENDING', category_id: categoryId, latitude: 1, longitude: 2, address: 'Hidden' },
+  ];
+  const activeDrop = { id: 'drop', title: 'Today', description: null, expires_at: '2099-01-01T00:00:00Z' };
+  activeDrops = [{ ...activeDrop, business_id: businessId }];
+  for (const suffix of ['', `?categoryId=${categoryId}`]) {
+    const response = await request(suffix);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      success: true,
+      data: [
+        { ...rows[0], active_drop: activeDrop, has_active_drop: true },
+        { ...rows[1], active_drop: null, has_active_drop: false },
+      ],
+    });
+    assert.deepEqual(calls[0], {
+      table: 'businesses', operation: 'select', projection: '*, category:categories(*)',
+      filters: { status: 'APPROVED', ...(suffix ? { category_id: categoryId } : {}) },
+      ordering: [{ column: 'created_at', options: { ascending: false } }],
+    });
+    assert.equal(calls[1].table, 'business_drops');
+    assert.deepEqual(calls[1].filters.business_id, [businessId, missingId]);
+    assert.deepEqual(rpcCalls, []);
+  }
+});
+
+test('main list still applies category filtering without changing coordinate names', async () => {
+  rows[0] = { ...rows[0], category_id: categoryId, address: 'Existing address' };
+  rows.push({ ...rows[0], id: missingId, category_id: 'other', latitude: 0, longitude: 0 });
+  const response = await request(`?categoryId=${categoryId}`);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.data.length, 1);
+  assert.equal(result.data[0].latitude, 12);
+  assert.equal(result.data[0].longitude, 34);
+  assert.equal(result.data[0].address, 'Existing address');
+  assert.equal('lat' in result.data[0], false);
+  assert.equal('lng' in result.data[0], false);
+});
 
 test('map preserves every deployed active-drop field without table enrichment', async () => {
   mapResult = [

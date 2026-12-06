@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import './globals.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { AuthProvider } from '../context/AuthContext';
+import { FavoritesProvider } from '../context/FavoritesContext';
 import { Navbar } from '../components/Navbar';
 
 export const metadata: Metadata = {
@@ -18,8 +19,10 @@ export default function RootLayout({
     <html lang="es" className="dark">
       <body className="bg-canvas text-luminous tracking-[0.025em] min-h-screen flex flex-col">
         <AuthProvider>
-          <Navbar />
-          <div className="flex-1">{children}</div>
+          <FavoritesProvider>
+            <Navbar />
+            <div className="flex-1">{children}</div>
+          </FavoritesProvider>
         </AuthProvider>
       </body>
     </html>

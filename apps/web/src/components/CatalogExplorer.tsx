@@ -14,6 +14,8 @@ import { catalogCategoryUrl, resolveCatalogCategory } from './catalog-category';
 import type { SpotlightCategory } from '../lib/spotlight-search';
 import { dropRows } from '../lib/business-drops';
 import { useDropClock } from '../lib/use-drop-clock';
+import { useFavorites } from '../context/FavoritesContext';
+import { savedBusinesses } from '../lib/saved-businesses';
 
 const MapExplorer = dynamic(() => import('./MapExplorer'), { ssr: false,
   loading: () => <p role="status" className="p-6 text-mist">Cargando mapa...</p> });
@@ -29,6 +31,10 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
   const [businesses, setBusinesses] = useState<Business[]>(initialBusinesses);
   const [searchQuery, setSearchQuery] = useState('');
   const [dropsOnly, setDropsOnly] = useState(false);
+  const favorites = useFavorites();
+  const [savedOnly, setSavedOnly] = useState(false);
+  const savedIds = savedOnly && favorites.available ? favorites.favoriteIds : null;
+  useEffect(() => { if (!favorites.available) setSavedOnly(false); }, [favorites.available]);
   const [viewMode, setViewMode] = useState<'grid' | 'map'>('grid');
   const reducedMotion = useReducedMotion();
   const [isLoadingCategory, setIsLoadingCategory] = useState(false);
@@ -117,8 +123,8 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
 
   // Filter businesses locally by search query
   const filteredBusinesses = useMemo(() => {
-    return dropRows(catalogDiscoveryRows(businesses, { categoryId: selectedCategory, search: searchQuery }, nearby), dropsOnly, now);
-  }, [businesses, selectedCategory, searchQuery, nearby, dropsOnly, now]);
+    return savedBusinesses(dropRows(catalogDiscoveryRows(businesses, { categoryId: selectedCategory, search: searchQuery }, nearby), dropsOnly, now), savedIds);
+  }, [businesses, selectedCategory, searchQuery, nearby, dropsOnly, now, savedIds]);
 
   const resetNearby = () => {
     nearbySession.current?.reset();
@@ -144,6 +150,11 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
 
       {/* Category Filter */}
       <div className="mb-6 flex flex-wrap items-center justify-center gap-2">
+        <button type="button" aria-pressed={savedOnly && favorites.available} disabled={!favorites.available}
+          aria-busy={favorites.loading} onClick={() => setSavedOnly((value) => !value)}
+          className={`rounded-full border border-electricCyan px-4 py-2 focus-visible:outline focus-visible:outline-electricCyan disabled:opacity-50 ${savedOnly && favorites.available ? 'bg-electricCyan text-deepInk' : 'text-electricCyan'}`}>
+          Mis guardados ({favorites.favoriteIds.size})
+        </button>
         <button type="button" aria-pressed={dropsOnly} onClick={() => setDropsOnly((value) => !value)}
           className={`rounded-full border border-electricCyan px-4 py-2 focus-visible:outline focus-visible:outline-electricCyan ${dropsOnly ? 'bg-electricCyan text-deepInk' : 'text-electricCyan'}`}>
           Drops activos
@@ -163,6 +174,7 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
         {(nearby.userLocation || nearby.isLocating || nearby.error) && <button type="button" onClick={resetNearby} aria-label="Desactivar búsqueda cercana"
           className="rounded-full p-2 text-mist focus-visible:outline focus-visible:outline-electricCyan"><X aria-hidden="true" className="h-5 w-5" /></button>}
       </div>
+      {favorites.loading && <p role="status" className="mb-4 text-center text-sm text-mist">Consultando guardados...</p>}
       {nearby.error && <div role="alert" className="mb-4 text-center text-mist">{nearby.error}
         {nearby.userLocation && <button type="button" onClick={() => nearbySession.current?.retry()} className="ml-2 text-electricCyan underline">Reintentar</button>}
       </div>}
@@ -187,9 +199,9 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
         {invalidCategory ? <p role="status" className="py-8 text-center text-mist">
           La categoría no está disponible. <button type="button" onClick={() => handleSelectCategory(null)}
             className="rounded text-electricCyan underline focus-visible:outline focus-visible:outline-electricCyan">Ver todas las categorías</button>
-        </p> : viewMode === 'map' ? <MapExplorer businesses={businesses} dropsOnly={dropsOnly} nearby={nearby.userLocation ? nearby : null} onNearbyRetry={() => nearbySession.current?.retry()} categoryId={selectedCategory} search={searchQuery} onGrid={() => setViewMode('grid')} /> : <BusinessGrid
+        </p> : viewMode === 'map' ? <MapExplorer businesses={businesses} dropsOnly={dropsOnly} nearby={nearby.userLocation ? nearby : null} savedIds={savedIds} onNearbyRetry={() => nearbySession.current?.retry()} categoryId={selectedCategory} search={searchQuery} onGrid={() => setViewMode('grid')} /> : <BusinessGrid
           businesses={filteredBusinesses}
-          isLoading={nearby.userLocation ? nearby.loading : isLoadingCategory}
+          isLoading={(savedIds !== null && favorites.loading) || (nearby.userLocation ? nearby.loading : isLoadingCategory)}
         />}
       </div>
     </section>

@@ -36,7 +36,8 @@ export interface Business extends DropMetadata {
 
 /** Public cards need presentation data, not a full business detail/contact record. */
 export type CatalogBusiness = DropMetadata & Pick<Business,
-  'id' | 'name' | 'slug' | 'tagline' | 'logo_image' | 'cover_image' | 'category' | 'distance_meters'>;
+  'id' | 'name' | 'slug' | 'tagline' | 'logo_image' | 'cover_image' | 'category' | 'distance_meters'
+  | 'modality' | 'latitude' | 'longitude' | 'address'>;
 
 export interface ApiResponse<T> {
   success: boolean;

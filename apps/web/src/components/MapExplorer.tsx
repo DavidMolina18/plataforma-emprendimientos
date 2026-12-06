@@ -16,10 +16,14 @@ import type { MapIssue } from './map-lifecycle';
 import { dropRows } from '../lib/business-drops';
 import { useDropClock } from '../lib/use-drop-clock';
 import { DropBadge } from './DropBadge';
+import { BookmarkButton } from './BookmarkButton';
+import { DirectionsMenu } from './DirectionsMenu';
+import { mapDestination } from '../lib/business-directions';
+import { retainedSelection, savedBusinesses } from '../lib/saved-businesses';
 
-interface Props { businesses: Business[]; dropsOnly?: boolean; nearby?: NearbyState | null; categoryId: string | null; search: string; onGrid(): void; onNearbyRetry?(): void }
+interface Props { businesses: Business[]; savedIds?: ReadonlySet<string> | null; dropsOnly?: boolean; nearby?: NearbyState | null; categoryId: string | null; search: string; onGrid(): void; onNearbyRetry?(): void }
 
-export default function MapExplorer({ businesses, dropsOnly = false, nearby = null, categoryId, search, onGrid, onNearbyRetry }: Props) {
+export default function MapExplorer({ businesses, savedIds = null, dropsOnly = false, nearby = null, categoryId, search, onGrid, onNearbyRetry }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const session = useRef<ReturnType<typeof createMapExplorerSession> | null>(null);
   const filters = useRef<DiscoveryFilters>({ categoryId, search, dropsOnly });
@@ -28,6 +32,7 @@ export default function MapExplorer({ businesses, dropsOnly = false, nearby = nu
     state: { rows: nearbyMapRows(nearby.rows), loading: nearby.loading, error: nearby.error },
   } : null, [nearby]);
   const latestNearby = useRef(nearbyInput);
+  const latestSaved = useRef(savedIds);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [mapIssue, setMapIssue] = useState<MapIssue>(null);
@@ -37,8 +42,13 @@ export default function MapExplorer({ businesses, dropsOnly = false, nearby = nu
   const closeButton = useRef<HTMLButtonElement>(null);
   const selectionTrigger = useRef<HTMLElement | null>(null);
   const now = useDropClock(businesses);
-  const digital = useMemo(() => dropRows(onlineBusinesses(businesses, { categoryId, search }), dropsOnly, now), [businesses, categoryId, search, dropsOnly, now]);
+  const digital = useMemo(() => savedBusinesses(dropRows(onlineBusinesses(businesses, { categoryId, search }), dropsOnly, now), savedIds), [businesses, categoryId, search, dropsOnly, now, savedIds]);
   const contact = selected ? approvedContact(selected.id, nearby?.userLocation ? nearby.rows : businesses) : null;
+
+  useLayoutEffect(() => {
+    latestSaved.current = savedIds;
+    session.current?.setSaved(savedIds);
+  }, [savedIds]);
 
   useLayoutEffect(() => {
     latestNearby.current = nearbyInput;
@@ -66,14 +76,14 @@ export default function MapExplorer({ businesses, dropsOnly = false, nearby = nu
         publish(next) {
           if (disposed) return;
           setState(next);
-          setSelected((previous) => next.rows.find((row) => row.id === previous?.id) ?? null);
+          setSelected((previous) => retainedSelection(previous, next.rows));
         },
         select(row) {
           if (disposed) return;
           selectionTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           setSelected(row);
         },
-      }, latestNearby.current);
+      }, latestNearby.current, latestSaved.current);
       session.current = current;
     }).catch(() => { if (!disposed) setMapIssue('operational'); });
     return () => { disposed = true; current?.dispose(); if (session.current === current) session.current = null; };
@@ -109,6 +119,8 @@ export default function MapExplorer({ businesses, dropsOnly = false, nearby = nu
         {formatDistance(selected.distance_meters) && <p className="text-sm text-electricCyan">{formatDistance(selected.distance_meters)}</p>}
         {selected.address && <p className="text-sm">{selected.address}</p>}
         <div className="flex flex-wrap gap-4">
+          <BookmarkButton businessId={selected.id} businessName={selected.name} />
+          <DirectionsMenu key={selected.id} destination={mapDestination(selected)} />
           <Link href={`/emprendimientos/${encodeURIComponent(selected.slug)}`} className="rounded-lg px-3 py-2 underline focus-visible:outline focus-visible:outline-electricCyan">Ver historia</Link>
           {contact && <a href={`https://wa.me/${contact}`} target="_blank" rel="noopener noreferrer" onClick={() => trackWhatsappClick(selected.id)} className="rounded-lg bg-electricCyan px-3 py-2 font-bold text-deepInk focus-visible:outline focus-visible:outline-electricCyan">WhatsApp</a>}
         </div>

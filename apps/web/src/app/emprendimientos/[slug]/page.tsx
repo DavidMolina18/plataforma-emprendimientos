@@ -7,6 +7,7 @@ import { fetchBusinessBySlug } from '../../../lib/api';
 import { WhatsAppButton } from '../../../components/WhatsAppButton';
 import { ProductGallery } from '../../../components/ProductGallery';
 import { DropBadge } from '../../../components/DropBadge';
+import { BookmarkButton } from '../../../components/BookmarkButton';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -155,6 +156,7 @@ export default async function BusinessProfilePage({ params }: PageProps) {
 
           {/* Social and Location Links */}
           <div className="flex items-center gap-3">
+            <BookmarkButton businessId={business.id} businessName={business.name} />
             {business.instagram_url && (
               <a
                 href={business.instagram_url}
