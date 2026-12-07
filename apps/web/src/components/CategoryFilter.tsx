@@ -1,6 +1,8 @@
 'use client';
 
 import { motion } from 'framer-motion';
+import { useRef } from 'react';
+import { HorizontalCategoryScroller } from './HorizontalCategoryScroller';
 
 export interface CategoryOption {
   id: string;
@@ -18,6 +20,7 @@ export function CategoryFilter({
   selectedCategoryId,
   onSelectCategory,
 }: CategoryFilterProps) {
+  const activeRef = useRef<HTMLButtonElement>(null);
   const allCategories: CategoryOption[] = [
     { id: 'all', name: 'Todos' },
     ...categories,
@@ -31,16 +34,19 @@ export function CategoryFilter({
   return (
     <nav
       aria-label="Filtro de categorías"
-      className="w-full flex items-center gap-2 sm:gap-3 overflow-x-auto pb-3 pt-1 no-scrollbar"
-      style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+      className="w-full min-w-0"
     >
+      <HorizontalCategoryScroller activeId={selectedCategoryId} activeRef={activeRef}
+        contentKey={JSON.stringify(categories)}>
       {allCategories.map((category) => {
         const active = isSelected(category.id);
 
         return (
           <button
             key={category.id}
+            ref={active ? activeRef : undefined}
             type="button"
+            aria-pressed={active}
             onClick={() => onSelectCategory(category.id === 'all' ? null : category.id)}
             className={`relative px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electricCyan ${
               active
@@ -59,7 +65,7 @@ export function CategoryFilter({
           </button>
         );
       })}
+      </HorizontalCategoryScroller>
     </nav>
   );
 }
-

@@ -5,8 +5,12 @@ import { evaluateBusinessHours, type BusinessHoursEvaluation, type HoursMetadata
 import { useDropClock } from '../lib/use-drop-clock';
 
 /** Pure presentation is also used by the clock-owning boundary below. */
-export function HoursPill({ evaluation }: { evaluation: BusinessHoursEvaluation }) {
+export function HoursPill({ evaluation, compact = false }: { evaluation: BusinessHoursEvaluation; compact?: boolean }) {
   if (!evaluation.hasSchedule) return null;
+  if (compact) return <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-carbon/70 px-2 py-1 text-xs font-medium text-luminous backdrop-blur-md">
+    <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${evaluation.isOpen ? 'bg-emerald-400' : 'bg-zinc-400'}`} />
+    {evaluation.isOpen ? 'Abierto' : 'Cerrado'}
+  </span>;
   return <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${
     evaluation.isOpen ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300' : 'border-white/10 bg-white/5 text-zinc-400'
   }`} title={evaluation.badgeText}>
@@ -15,10 +19,10 @@ export function HoursPill({ evaluation }: { evaluation: BusinessHoursEvaluation 
   </span>;
 }
 
-export function BusinessHoursBadge({ business }: { business: HoursMetadata }) {
+export function BusinessHoursBadge({ business, compact = false }: { business: HoursMetadata; compact?: boolean }) {
   const now = useDropClock([]);
   if (now === null) return null;
-  return <HoursPill evaluation={evaluateBusinessHours(business.opening_hours, new Date(now))} />;
+  return <HoursPill evaluation={evaluateBusinessHours(business.opening_hours, new Date(now))} compact={compact} />;
 }
 
 export function BusinessWeeklyHours({ business }: { business: HoursMetadata }) {
