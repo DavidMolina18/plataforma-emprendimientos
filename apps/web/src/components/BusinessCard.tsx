@@ -10,6 +10,8 @@ import { formatDistance } from '../lib/formatDistance';
 import { DropBadge } from './DropBadge';
 import { BookmarkButton } from './BookmarkButton';
 import { DirectionsMenu } from './DirectionsMenu';
+import { WhatsAppButton } from './WhatsAppButton';
+import { BusinessHoursBadge } from './BusinessHours';
 
 interface BusinessCardProps {
   business: CatalogBusiness;
@@ -60,6 +62,7 @@ export function BusinessCard({ business }: BusinessCardProps) {
               {categoryName}
             </span>
             {distance && <span className="rounded-full border border-electricCyan/30 bg-electricCyan/10 px-2 py-0.5 text-xs font-medium text-electricCyan">{distance}</span>}
+            <BusinessHoursBadge business={business} />
           </div>
 
           {/* Business Name */}
@@ -78,7 +81,12 @@ export function BusinessCard({ business }: BusinessCardProps) {
       <div className="absolute right-2 top-2 z-10">
         <BookmarkButton businessId={business.id} businessName={business.name} />
       </div>
-      <div className="mt-3"><DirectionsMenu destination={business} /></div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <DirectionsMenu destination={business} businessId={business.id} source="card" />
+        {business.whatsapp && /^\+?[1-9]\d{6,14}$/.test(business.whatsapp.replace(/[\s()-]/g, '')) &&
+          <WhatsAppButton businessId={business.id} businessName={business.name} whatsapp={business.whatsapp}
+            source="card" label="WhatsApp" className="px-3 py-2 text-sm" />}
+      </div>
     </motion.div>
   );
 }

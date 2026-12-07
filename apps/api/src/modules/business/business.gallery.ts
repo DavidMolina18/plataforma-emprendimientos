@@ -3,7 +3,7 @@ import type { RequestHandler } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { getSupabaseDbAdmin } from '../../config/supabase';
-import { BUCKET_NAME } from '../../services/storage.service';
+import { BUCKET_NAME, ensurePublicBusinessBucket } from '../../services/storage.service';
 import { ApiError } from '../../utils/api-error';
 import { asyncHandler } from '../../utils/async-handler';
 import { detectImageKind, imageKindExtension, imageKindMimeType } from '../../utils/image-sniff';
@@ -18,10 +18,18 @@ const galleryResponseSchema = z.object({
 });
 
 export function featureError(error: { code?: string; message: string }): ApiError {
-  if (['PGRST202', 'PGRST205', '42P01', '42883', '42703'].includes(error.code ?? '')) {
-    return ApiError.internal('WhatsApp/gallery migration 0002 is required');
-  }
-  return ApiError.internal('WhatsApp/gallery database operation failed');
+  const categories: Record<string, string> = {
+    PGRST202: 'Database function unavailable in schema cache',
+    PGRST204: 'Database column unavailable in schema cache',
+    PGRST205: 'Database table unavailable in schema cache',
+    '42P01': 'Database relation unavailable',
+    '42883': 'Database function unavailable',
+    '42703': 'Database column unavailable',
+    '42501': 'Database operation not permitted',
+  };
+  const code = error.code ?? '';
+  return ApiError.internal(Object.prototype.hasOwnProperty.call(categories, code)
+    ? categories[code] : 'WhatsApp/gallery database operation failed');
 }
 
 /** Runs BEFORE Multer: neither ADMIN nor a client owner ID grants ownership. */
@@ -83,6 +91,7 @@ export const uploadGallery = asyncHandler(async (req, res) => {
   const imageId = randomUUID();
   const path = `gallery/${businessId}/${imageId}${imageKindExtension(kind)}`;
   const db = getSupabaseDbAdmin();
+  await ensurePublicBusinessBucket(db.storage);
   const bucket = db.storage.from(BUCKET_NAME);
   // Build the URL before writing any object so URL failures need no cleanup.
   const url = bucket.getPublicUrl(path).data.publicUrl;
@@ -139,6 +148,7 @@ export const deleteGallery = asyncHandler(async (req, res) => {
   if (error) throw featureError(error);
   if (!image) throw ApiError.notFound('Gallery image not found');
   assertTrustedPath(businessId, image.storage_path);
+  await ensurePublicBusinessBucket(db.storage);
   // Hide first. Any subsequent failure leaves a retryable tombstone, never an
   // active row whose object this request removed. Do not restore on failure.
   const hidden = await db.from('business_gallery').update({ deleted_at: new Date().toISOString() })

@@ -94,3 +94,32 @@ commit;
 -- drop function public.record_whatsapp_click(uuid);
 -- drop table public.business_gallery, public.whatsapp_clicks;
 -- Never drop the existing businesses table or its view counter function.
+
+-- Public assets are downloaded through public Storage URLs.
+-- Writes use the server-only service role after API ownership checks.
+-- No browser SELECT/list or write policies are added.
+begin;
+
+do $business_assets_bucket$
+declare
+  bucket_name text;
+  bucket_public boolean;
+begin
+  insert into storage.buckets (id, name, public)
+    values ('business-assets', 'business-assets', true)
+    on conflict (id) do nothing;
+
+  select name, public into bucket_name, bucket_public
+    from storage.buckets
+    where id = 'business-assets'
+    for update;
+
+  if not found
+    or bucket_name is distinct from 'business-assets'
+    or bucket_public is distinct from true then
+    raise exception 'Storage bucket business-assets must already be public with matching id/name; review its configuration manually';
+  end if;
+end;
+$business_assets_bucket$;
+
+commit;

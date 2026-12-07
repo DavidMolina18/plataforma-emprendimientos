@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import { updateBusinessSchema } from '@plataforma/shared';
+import { openingHoursSchema } from './business.hours';
+
+/** Extend at the API boundary so shared consumers and existing defaults are unchanged. */
+export const updateBusinessWithHoursSchema = updateBusinessSchema.extend({
+  opening_hours: openingHoursSchema.optional(),
+});
+export type UpdateBusinessWithHoursInput = z.infer<typeof updateBusinessWithHoursSchema>;
 
 /** Explicit status queries are reserved for authenticated administrators. */
 export const adminBusinessesQuerySchema = z.object({

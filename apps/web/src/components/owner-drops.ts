@@ -70,13 +70,17 @@ export function createOwnerDropsController(
   transport = { fetch: fetchOwnerDrop, create: createOwnerDrop, end: endOwnerDrop },
   changed: () => void = () => {},
 ) {
-  let state: OwnerDropsState = { drop: null, known: false, loading: false, busy: false, error: null };
+  let state: OwnerDropsState = { drop: null, known: false, loading: approved, busy: false, error: null };
   let generation = 0;
   let disposed = false;
   let abort: AbortController | undefined;
+  const listeners = new Set<() => void>();
   const emit = (patch: Partial<OwnerDropsState>) => {
     state = { ...state, ...patch };
-    if (!disposed) publish({ ...state });
+    if (!disposed) {
+      publish({ ...state });
+      listeners.forEach((listener) => listener());
+    }
   };
   const begin = () => {
     generation++;
@@ -118,6 +122,15 @@ export function createOwnerDropsController(
     }
   };
   return {
+    getSnapshot: () => state,
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    start() {
+      disposed = false;
+      generation++;
+      abort?.abort();
+      emit({ busy: false, loading: approved });
+      return refresh();
+    },
     refresh, create: (input: DropInput) => mutate(input), end: () => mutate(),
     dispose() { disposed = true; generation++; abort?.abort(); },
   };

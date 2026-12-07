@@ -65,7 +65,8 @@ test('clock schedules exact expiry, restores background time and disposes listen
   now = end + 100;
   (events.get('pageshow') as () => void)();
   assert.equal(seen.at(-1), now);
-  assert.equal(delay, 60000);
+  // The shared hours/drop clock wakes on the next wall-clock minute, not 60s after restoration.
+  assert.equal(delay, 59900);
   stop();
   assert.equal(events.size, 0);
   callback();

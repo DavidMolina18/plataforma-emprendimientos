@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { API_BASE } from './api';
 import { dropMetadataShape, normalizeDropMetadata } from './business-drops';
+import { hoursMetadataShape } from './business-hours';
 import type { DiscoveryFilters, MapBusiness } from './map-businesses';
 
 export type UserLocation = { lat: number; lng: number };
@@ -11,6 +12,7 @@ const nullableText = z.string().nullish().transform((value) => value ?? null);
 
 /** The nearby RPC is a flat public projection, not a business detail response. */
 export const nearbyBusinessSchema = z.object({
+  ...hoursMetadataShape,
   ...dropMetadataShape,
   id: z.string().trim().min(1), name: z.string().trim().min(1), slug: z.string().trim().min(1),
   tagline: presentationText, logo_image: nullableText, cover_image: nullableText,
@@ -57,6 +59,8 @@ export function nearbyMapRows(rows: NearbyBusiness[]): MapBusiness[] {
     address: row.address, delivery_zones: row.delivery_zones,
     category_id: row.category_id ?? '', category_name: row.category_name, category_slug: row.category_slug,
     lat: row.lat, lng: row.lng, distance_meters: row.distance_meters,
+    ...(row.opening_hours === undefined ? {} : { opening_hours: row.opening_hours }),
+    ...(row.is_open_now === undefined ? {} : { is_open_now: row.is_open_now }),
     ...normalizeDropMetadata(row),
   }));
 }

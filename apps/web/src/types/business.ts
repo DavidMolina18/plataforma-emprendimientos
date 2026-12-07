@@ -1,5 +1,6 @@
 import type { BusinessGalleryImage } from '@plataforma/shared';
 import type { DropMetadata } from '../lib/business-drops';
+import type { HoursMetadata } from '../lib/business-hours';
 export type { BusinessAnalytics, BusinessGalleryImage } from '@plataforma/shared';
 
 export interface Category {
@@ -9,7 +10,7 @@ export interface Category {
   created_at?: string | null;
 }
 
-export interface Business extends DropMetadata {
+export interface Business extends DropMetadata, HoursMetadata {
   distance_meters?: number | null;
   modality?: 'PHYSICAL' | 'HYBRID' | 'ONLINE';
   latitude?: number | null;
@@ -35,9 +36,9 @@ export interface Business extends DropMetadata {
 }
 
 /** Public cards need presentation data, not a full business detail/contact record. */
-export type CatalogBusiness = DropMetadata & Pick<Business,
+export type CatalogBusiness = DropMetadata & HoursMetadata & Pick<Business,
   'id' | 'name' | 'slug' | 'tagline' | 'logo_image' | 'cover_image' | 'category' | 'distance_meters'
-  | 'modality' | 'latitude' | 'longitude' | 'address'>;
+  | 'modality' | 'latitude' | 'longitude' | 'address'> & Partial<Pick<Business, 'whatsapp'>>;
 
 export interface ApiResponse<T> {
   success: boolean;

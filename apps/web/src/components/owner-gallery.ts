@@ -1,9 +1,9 @@
 import type { BusinessAnalytics, BusinessGalleryImage } from '../types/business';
-import { OwnerApiError } from '../lib/api';
+import { deleteGalleryImage, fetchBusinessAnalytics, fetchMyBusiness, OwnerApiError, uploadGalleryImage } from '../lib/api';
 import { orderedGallery } from './product-gallery';
 
 export function clickViewRatio(data: BusinessAnalytics | null): string {
-  if (!data || data.views_count <= 0) return '—';
+  if (!data || data.views_count === undefined || data.total_whatsapp_clicks === undefined || data.views_count <= 0) return '—';
   const ratio = (data.total_whatsapp_clicks / data.views_count) * 100;
   return Number.isFinite(ratio) ? `${ratio.toLocaleString('es', { maximumFractionDigits: 1 })} %` : '—';
 }
@@ -34,7 +34,23 @@ interface Dependencies {
   stillOwnsBusiness(signal: AbortSignal): Promise<boolean>;
 }
 
-/** One instance per token/business React key. Owns synchronous write locking,
+export function createOwnerGallerySession(businessId: string, token: string, api = {
+  fetchMyBusiness, fetchBusinessAnalytics, uploadGalleryImage, deleteGalleryImage,
+}) {
+  return new OwnerGallerySession({
+    read: async (signal) => {
+      const owned = await api.fetchMyBusiness(token, signal);
+      if (signal.aborted) return null;
+      if (owned?.id !== businessId) throw new OwnerApiError(409, 'El emprendimiento activo cambió. Recarga el panel.');
+      return api.fetchBusinessAnalytics(token, signal);
+    },
+    upload: (file, caption, signal) => api.uploadGalleryImage(businessId, file, caption, token, signal),
+    remove: (id, signal) => api.deleteGalleryImage(businessId, id, token, signal),
+    stillOwnsBusiness: async (signal) => (await api.fetchMyBusiness(token, signal))?.id === businessId,
+  });
+}
+
+/** One instance per token/business owner, independent of React keys. Owns synchronous write locking,
  * aborts and generations; a cancelled transport cannot overwrite newer state. */
 export class OwnerGallerySession {
   private state: OwnerGalleryState = { data: null, loading: true, busy: false, needsRefresh: true,

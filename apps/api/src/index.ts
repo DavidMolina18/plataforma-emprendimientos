@@ -7,6 +7,7 @@ import { adminRouter, authRouter, businessRouter, favoritesRouter, searchRouter 
 import { asyncHandler } from './utils/async-handler';
 import { ApiError } from './utils/api-error';
 import { dropsRouter } from './modules/business/business.drops';
+import { telemetryRouter } from './modules/telemetry/telemetry.routes';
 
 const app = express();
 
@@ -38,6 +39,7 @@ app.use('/api/v1/businesses', businessRouter);
 app.use('/api/v1/favorites', favoritesRouter);
 app.use('/api/v1/drops', dropsRouter);
 app.use('/api/v1/search', searchRouter);
+app.use('/api/v1/telemetry', telemetryRouter);
 app.use('/api/admin', adminRouter);
 
 app.use(errorMiddleware);

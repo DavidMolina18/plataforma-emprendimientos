@@ -8,9 +8,13 @@ import { WhatsAppButton } from '../../../components/WhatsAppButton';
 import { ProductGallery } from '../../../components/ProductGallery';
 import { DropBadge } from '../../../components/DropBadge';
 import { BookmarkButton } from '../../../components/BookmarkButton';
+import { ProfileTelemetry } from '../../../components/ProfileTelemetry';
+import { DirectionsMenu } from '../../../components/DirectionsMenu';
+import { BusinessHoursBadge, BusinessWeeklyHours } from '../../../components/BusinessHours';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ ref?: string | string[] }>;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -50,7 +54,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function BusinessProfilePage({ params }: PageProps) {
+export default async function BusinessProfilePage({ params, searchParams }: PageProps) {
   const { slug } = await params;
   const business = await fetchBusinessBySlug(slug);
 
@@ -59,9 +63,12 @@ export default async function BusinessProfilePage({ params }: PageProps) {
   }
 
   const categoryName = business.category?.name ?? 'Emprendimiento';
+  const query = await searchParams;
+  const referral = typeof query?.ref === 'string' ? query.ref : null;
 
   return (
     <div className="min-h-screen bg-canvas text-luminous pb-32 relative">
+      <ProfileTelemetry key={JSON.stringify([business.id, referral])} businessId={business.id} referral={referral} />
       {/* Breadcrumb Navigation */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-3 flex items-center justify-between">
         <Link
@@ -155,8 +162,10 @@ export default async function BusinessProfilePage({ params }: PageProps) {
           </div>
 
           {/* Social and Location Links */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <BusinessHoursBadge business={business} />
             <BookmarkButton businessId={business.id} businessName={business.name} />
+            <DirectionsMenu destination={business} businessId={business.id} source="web" />
             {business.instagram_url && (
               <a
                 href={business.instagram_url}
@@ -184,6 +193,8 @@ export default async function BusinessProfilePage({ params }: PageProps) {
             )}
           </div>
         </div>
+
+        <div className="mt-6"><BusinessWeeklyHours business={business} /></div>
 
         {/* Storytelling Section */}
         <section className="mt-12 sm:mt-16 max-w-3xl">

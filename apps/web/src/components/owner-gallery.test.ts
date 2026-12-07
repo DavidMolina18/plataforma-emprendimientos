@@ -6,7 +6,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { BusinessAnalytics, BusinessGalleryImage } from '../types/business';
 import { API_BASE, deleteGalleryImage, fetchBusinessAnalytics, fetchMyBusiness, OwnerApiError, uploadGalleryImage } from '../lib/api';
-import { AnalyticsMetrics, BusinessInsights } from './BusinessInsights';
+import { AnalyticsMetrics, BusinessInsights, GalleryDeleteButton, GalleryUploadFields, HistoricalMetricsWarning } from './BusinessInsights';
 import { clickViewRatio, OwnerGallerySession, validateGalleryUpload } from './owner-gallery';
 
 const id = 'a1234567-1234-4234-8234-123456789abc';
@@ -63,6 +63,18 @@ test('client upload guidance validates MIME, size, caption and capacity without 
   ] as const) assert.equal(typeof validateGalleryUpload(value, caption, count), 'string');
 });
 
+test('unavailable historical metrics remain unknown and show a nonblocking warning outside legacy cards', () => {
+  const partial = { gallery: [image] };
+  assert.equal(clickViewRatio(partial), '—');
+  assert.equal(clickViewRatio({ ...partial, views_count: 10 }), '—');
+  const html = renderToStaticMarkup(createElement(AnalyticsMetrics, { data: partial, fallbackViews: 19 }));
+  assert.equal((html.match(/>—</g) ?? []).length, 3);
+  assert.doesNotMatch(html, />0<|>19<|NaN|Infinity/);
+  assert.match(renderToStaticMarkup(createElement(HistoricalMetricsWarning, { data: partial })), /role="status".*métricas históricas/);
+  const source = readFileSync(join(__dirname, 'BusinessInsights.tsx'), 'utf8');
+  assert.match(source, /showLegacyMetrics && <AnalyticsMetrics[^]*?\/>}\s*<HistoricalMetricsWarning data={state.data}/);
+});
+
 test('owner API helpers authenticate/no-store, parse errors, and let FormData supply its own boundary', async () => {
   const original = globalThis.fetch;
   const calls: { url: string; init: RequestInit }[] = [];
@@ -98,6 +110,12 @@ test('owner API helpers authenticate/no-store, parse errors, and let FormData su
       await assert.rejects(fetchBusinessAnalytics('token'), (error) => error instanceof OwnerApiError && error.status === code && !error.message.includes('internal details'));
     }
     status = 200;
+    payload = { gallery: [image] };
+    assert.deepEqual(await fetchBusinessAnalytics('token'), payload);
+    for (const gallery of [null, undefined, {}, [{ ...image, image_url: 'invalid' }]]) {
+      payload = { gallery };
+      await assert.rejects(fetchBusinessAnalytics('token'), /datos no válidos/);
+    }
     payload = { ...data(), total_whatsapp_clicks: 'wrong' };
     await assert.rejects(fetchBusinessAnalytics('token'), /datos no válidos/);
     payload = null;
@@ -127,6 +145,40 @@ test('initial load/error/empty analytics do not fabricate zeros; a failed refres
   assert.match(f.session.getSnapshot().readError!, /sesión venció/);
 });
 
+test('successful authoritative recovery enables actual upload markup, selection and one upload; capacity stays locked', async () => {
+  const f = fixture();
+  let selected: File | null = null;
+  const markup = () => renderToStaticMarkup(createElement(GalleryUploadFields, {
+    state: f.session.getSnapshot(), file: selected, caption: '',
+    onFileChange: (value) => { selected = value; }, onCaptionChange: () => {},
+  }));
+  assert.match(markup(), /<fieldset disabled=""/);
+  f.failRead(new OwnerApiError(500, 'Read unavailable'));
+  await f.session.start();
+  assert.match(markup(), /<fieldset disabled=""/);
+  assert.equal(await f.session.upload(file(), ''), false);
+  f.failRead();
+  await f.session.refresh();
+  assert.equal(f.session.getSnapshot().readError, null);
+  assert.equal(f.session.getSnapshot().needsRefresh, false);
+  assert.doesNotMatch(markup(), /<fieldset disabled=""/);
+  assert.match(markup(), /<button type="submit" disabled=""/);
+  const fields = GalleryUploadFields({
+    state: f.session.getSnapshot(), file: selected, caption: '',
+    onFileChange: (value) => { selected = value; }, onCaptionChange: () => {},
+  });
+  const picker = fields.props.children[0].props.children[1];
+  picker.props.onChange({ currentTarget: { files: [file()] } });
+  assert.doesNotMatch(markup(), /<button type="submit" disabled=""/);
+  assert.equal(await f.session.upload(selected, ''), true);
+  assert.equal(f.calls.filter((call) => call === 'upload').length, 1);
+  f.setServer(data(Array.from({ length: 5 }, (_, index) => ({ ...image, id: `${index}`, display_order: index }))));
+  await f.session.refresh();
+  assert.match(markup(), /<fieldset disabled=""/);
+  assert.equal(await f.session.upload(selected, ''), false);
+  f.session.dispose();
+});
+
 test('newest read wins even if an aborted transport returns late', async () => {
   const f = fixture();
   const first = deferred<BusinessAnalytics>();
@@ -142,6 +194,43 @@ test('newest read wins even if an aborted transport returns late', async () => {
   first.resolve({ ...data(), total_whatsapp_clicks: 1 });
   await start;
   assert.equal(f.session.getSnapshot().data?.total_whatsapp_clicks, 9);
+});
+
+test('authoritative recovery with unavailable history enables selection, upload and deletion with fresh re-reads', async () => {
+  const f = fixture();
+  let gallery: BusinessGalleryImage[] = [];
+  let unavailable = true;
+  f.api.read = async () => {
+    f.calls.push('read');
+    if (unavailable) throw new OwnerApiError(500, 'Gallery unavailable');
+    return { gallery };
+  };
+  f.api.upload = async () => { f.calls.push('upload'); gallery = [image]; return image; };
+  f.api.remove = async () => { f.calls.push('remove'); gallery = []; };
+  await f.session.start();
+  assert.equal(await f.session.upload(file(), ''), false);
+  unavailable = false;
+  await f.session.refresh();
+  let selected: File | null = null;
+  const props = () => ({ state: f.session.getSnapshot(), file: selected, caption: '',
+    onFileChange: (value: File | null) => { selected = value; }, onCaptionChange() {} });
+  assert.doesNotMatch(renderToStaticMarkup(createElement(GalleryUploadFields, props())), /<fieldset disabled/);
+  GalleryUploadFields(props()).props.children[0].props.children[1].props.onChange({ currentTarget: { files: [file()] } });
+  assert.equal(await f.session.upload(selected, ''), true);
+  assert.deepEqual(f.session.getSnapshot().data, { gallery: [image] });
+  let deletion: Promise<boolean> | undefined;
+  const button = GalleryDeleteButton({ image, description: 'Producto', retry: false, disabled: false,
+    onRemove: (entry) => { deletion = f.session.remove(entry); return deletion; } });
+  assert.equal(button.props.disabled, false);
+  button.props.onClick();
+  assert.equal(await deletion, true);
+  assert.deepEqual(f.session.getSnapshot().data, { gallery: [] });
+  assert.deepEqual(f.calls, ['read', 'read', 'upload', 'read', 'remove', 'read']);
+  unavailable = true;
+  await f.session.refresh();
+  assert.equal(await f.session.remove(image), false);
+  assert.equal(await f.session.upload(selected, ''), false);
+  f.session.dispose();
 });
 
 test('no active business or denied ownership clears analytics and retained deletion metadata', async () => {
@@ -264,7 +353,7 @@ test('dispose cancels read/write and prevents all late updates; re-setup cannot 
   assert.equal(f.session.getSnapshot(), disposed);
 });
 
-test('manager initial markup disables mutations until authoritative load; dashboard keys private sessions synchronously', () => {
+test('manager initial markup disables mutations until authoritative load; dashboard keys exclude credentials', () => {
   const business = { id: 'business', name: 'Marca', views_count: 7 } as any;
   const html = renderToStaticMarkup(createElement(BusinessInsights, { business, token: 'token' }));
   assert.match(html, /aria-busy="true"/);
@@ -273,8 +362,9 @@ test('manager initial markup disables mutations until authoritative load; dashbo
   assert.match(html, /maxLength="200"/i);
   assert.doesNotMatch(html, /\bmultiple=/);
   const source = readFileSync(join(process.cwd(), '../web/src/app/dashboard/page.tsx'), 'utf8');
-  assert.match(source, /<DashboardSession key=\{JSON.stringify\(\[user\?\.id, token, isAuthenticated, isLoading\]\)\}/);
-  assert.match(source, /<BusinessInsights key=\{JSON.stringify\(\[business.id, token\]\)\}/);
+  assert.match(source, /<DashboardSession key=\{JSON.stringify\(\[user\?\.id, isAuthenticated, isLoading\]\)\}/);
+  assert.ok(source.includes('<BusinessInsights key={`insights-${business.id}`}'));
+  assert.match(source, /businessToken !== token/);
   assert.match(source, /version === businessRequest.current/);
   assert.match(source, /businessAbort.current\?\.abort\(\)/);
   // Source/static evidence is not mounted auth-switch, file-picker or a11y proof.

@@ -6,6 +6,7 @@ import { mountSizedMap, type MapIssue } from './map-lifecycle';
 import { MAP_STYLE } from './map-style';
 import { activeDrop, dropRows, watchDropClock } from '../lib/business-drops';
 import { savedBusinesses } from '../lib/saved-businesses';
+import { openBusinesses } from '../lib/business-hours';
 
 const SOURCE = 'discovery-businesses';
 
@@ -56,6 +57,7 @@ export function createMapExplorerSession(
   callbacks: { publish(state: ExplorerState): void; select(row: MapBusiness): void; failure(): void; status?(issue: MapIssue): void; request?: typeof fetchMapBusinesses },
   initialNearby: NearbyMapInput | null = null,
   initialSaved: ReadonlySet<string> | null = null,
+  initialOpenOnly = false,
 ) {
   let map: NativeMap | undefined;
   let disposed = false;
@@ -66,6 +68,7 @@ export function createMapExplorerSession(
   let unmountMap: (() => void) | undefined;
   let nearby = initialNearby;
   let saved = initialSaved;
+  let openOnly = initialOpenOnly;
   let userMarker: Marker | undefined;
   let radiusInstalled = false;
   let cameraKey: string | undefined;
@@ -77,7 +80,8 @@ export function createMapExplorerSession(
   const applyState = () => {
     if (disposed) return;
     revision++;
-    rows = savedBusinesses(dropRows(rawState.rows, Boolean(filters.dropsOnly), Date.now()), saved);
+    const now = Date.now();
+    rows = openBusinesses(savedBusinesses(dropRows(rawState.rows, Boolean(filters.dropsOnly), now), saved), openOnly, now);
     const source = map?.getSource(SOURCE) as GeoJSONSource | undefined;
     source?.setData(mapFeatures(rows));
     callbacks.publish({ ...rawState, rows });
@@ -241,6 +245,11 @@ export function createMapExplorerSession(
   document.addEventListener('visibilitychange', visible);
   if (nearby) publish(nearby.state);
   return { dispose, retry: () => schedule(0), setFilters(next: DiscoveryFilters) { filters = next; applyState(); schedule(); },
+    setOpenOnly(only: boolean) {
+      if (disposed) return;
+      openOnly = only;
+      applyState();
+    },
     setSaved(ids: ReadonlySet<string> | null) {
       if (disposed) return;
       saved = ids;

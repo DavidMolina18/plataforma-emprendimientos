@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { Business } from '../types/business';
 import type { DiscoveryFilters, MapBusiness } from '../lib/map-businesses';
-import { trackWhatsappClick } from '../lib/api';
+import { trackTelemetry } from '../lib/telemetry';
 import { approvedContact, mapFeatures, onlineBusinesses, type ExplorerState } from './map-explorer';
 import { createMapExplorerSession, safeMapImage } from './map-explorer-map';
 import type { NearbyState } from './nearby-discovery';
@@ -20,10 +20,12 @@ import { BookmarkButton } from './BookmarkButton';
 import { DirectionsMenu } from './DirectionsMenu';
 import { mapDestination } from '../lib/business-directions';
 import { retainedSelection, savedBusinesses } from '../lib/saved-businesses';
+import { openBusinesses } from '../lib/business-hours';
+import { BusinessHoursBadge } from './BusinessHours';
 
-interface Props { businesses: Business[]; savedIds?: ReadonlySet<string> | null; dropsOnly?: boolean; nearby?: NearbyState | null; categoryId: string | null; search: string; onGrid(): void; onNearbyRetry?(): void }
+interface Props { businesses: Business[]; savedIds?: ReadonlySet<string> | null; dropsOnly?: boolean; openOnly?: boolean; nearby?: NearbyState | null; categoryId: string | null; search: string; onGrid(): void; onNearbyRetry?(): void }
 
-export default function MapExplorer({ businesses, savedIds = null, dropsOnly = false, nearby = null, categoryId, search, onGrid, onNearbyRetry }: Props) {
+export default function MapExplorer({ businesses, savedIds = null, dropsOnly = false, openOnly = false, nearby = null, categoryId, search, onGrid, onNearbyRetry }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const session = useRef<ReturnType<typeof createMapExplorerSession> | null>(null);
   const filters = useRef<DiscoveryFilters>({ categoryId, search, dropsOnly });
@@ -33,6 +35,7 @@ export default function MapExplorer({ businesses, savedIds = null, dropsOnly = f
   } : null, [nearby]);
   const latestNearby = useRef(nearbyInput);
   const latestSaved = useRef(savedIds);
+  const latestOpenOnly = useRef(openOnly);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [mapIssue, setMapIssue] = useState<MapIssue>(null);
@@ -42,8 +45,13 @@ export default function MapExplorer({ businesses, savedIds = null, dropsOnly = f
   const closeButton = useRef<HTMLButtonElement>(null);
   const selectionTrigger = useRef<HTMLElement | null>(null);
   const now = useDropClock(businesses);
-  const digital = useMemo(() => savedBusinesses(dropRows(onlineBusinesses(businesses, { categoryId, search }), dropsOnly, now), savedIds), [businesses, categoryId, search, dropsOnly, now, savedIds]);
+  const digital = useMemo(() => openBusinesses(savedBusinesses(dropRows(onlineBusinesses(businesses, { categoryId, search }), dropsOnly, now), savedIds), openOnly, now), [businesses, categoryId, search, dropsOnly, now, savedIds, openOnly]);
   const contact = selected ? approvedContact(selected.id, nearby?.userLocation ? nearby.rows : businesses) : null;
+
+  useLayoutEffect(() => {
+    latestOpenOnly.current = openOnly;
+    session.current?.setOpenOnly(openOnly);
+  }, [openOnly]);
 
   useLayoutEffect(() => {
     latestSaved.current = savedIds;
@@ -83,7 +91,7 @@ export default function MapExplorer({ businesses, savedIds = null, dropsOnly = f
           selectionTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           setSelected(row);
         },
-      }, latestNearby.current, latestSaved.current);
+      }, latestNearby.current, latestSaved.current, latestOpenOnly.current);
       session.current = current;
     }).catch(() => { if (!disposed) setMapIssue('operational'); });
     return () => { disposed = true; current?.dispose(); if (session.current === current) session.current = null; };
@@ -115,14 +123,15 @@ export default function MapExplorer({ businesses, savedIds = null, dropsOnly = f
         <button ref={closeButton} type="button" onClick={() => setSelected(null)} aria-label="Cerrar vista previa" className="float-right rounded-lg px-3 py-2 focus-visible:outline focus-visible:outline-electricCyan">Cerrar</button>
         <h2 className="text-lg font-bold">{selected.name}</h2>
         <DropBadge business={selected} variant="map" />
+        <BusinessHoursBadge business={selected} />
         <p className="text-tealPulse">{selected.category_name}</p>
         {formatDistance(selected.distance_meters) && <p className="text-sm text-electricCyan">{formatDistance(selected.distance_meters)}</p>}
         {selected.address && <p className="text-sm">{selected.address}</p>}
         <div className="flex flex-wrap gap-4">
           <BookmarkButton businessId={selected.id} businessName={selected.name} />
-          <DirectionsMenu key={selected.id} destination={mapDestination(selected)} />
+          <DirectionsMenu key={selected.id} destination={mapDestination(selected)} businessId={selected.id} source="map" />
           <Link href={`/emprendimientos/${encodeURIComponent(selected.slug)}`} className="rounded-lg px-3 py-2 underline focus-visible:outline focus-visible:outline-electricCyan">Ver historia</Link>
-          {contact && <a href={`https://wa.me/${contact}`} target="_blank" rel="noopener noreferrer" onClick={() => trackWhatsappClick(selected.id)} className="rounded-lg bg-electricCyan px-3 py-2 font-bold text-deepInk focus-visible:outline focus-visible:outline-electricCyan">WhatsApp</a>}
+          {contact && <a href={`https://wa.me/${contact}`} target="_blank" rel="noopener noreferrer" onClick={() => trackTelemetry({ businessId: selected.id, eventType: 'whatsapp_click', source: 'map' })} className="rounded-lg bg-electricCyan px-3 py-2 font-bold text-deepInk focus-visible:outline focus-visible:outline-electricCyan">WhatsApp</a>}
         </div>
       </div>
     </article>}
@@ -135,7 +144,7 @@ export default function MapExplorer({ businesses, savedIds = null, dropsOnly = f
         {digital.length ? <ul className="flex gap-2 overflow-x-auto px-3 pb-3 pt-1">{digital.map((business) => <li key={business.id} className="w-44 shrink-0 sm:w-52">
           <Link href={`/emprendimientos/${encodeURIComponent(business.slug)}`} className="flex h-16 items-center gap-2 rounded-xl border border-slateVeil/40 bg-carbon p-2 focus-visible:outline focus-visible:outline-electricCyan">
             {safeMapImage(business.logo_image) && <img src={safeMapImage(business.logo_image)!} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" loading="lazy" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
-            <span className="min-w-0"><span className="block truncate text-sm font-bold">{business.name}</span><span className="block truncate text-xs text-mist">{business.category?.name || 'En línea'}</span></span>
+             <span className="min-w-0"><span className="block truncate text-sm font-bold">{business.name}</span><span className="block truncate text-xs text-mist">{business.category?.name || 'En línea'}</span><BusinessHoursBadge business={business} /></span>
           </Link>
         </li>)}</ul> : <p className="p-2 text-sm text-mist">No hay emprendimientos en línea con estos filtros.</p>}
       </div>

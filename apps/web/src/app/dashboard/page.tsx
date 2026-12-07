@@ -31,7 +31,10 @@ import { EditBusinessModal } from '../../components/EditBusinessModal';
 import { EditBusinessLocationModal } from '../../components/EditBusinessLocationModal';
 import { shouldRedirectToLogin } from '../../components/logout-navigation';
 import { BusinessInsights } from '../../components/BusinessInsights';
+import { BusinessHoursEditor } from '../../components/BusinessHoursEditor';
 import { OwnerDrops } from '../../components/OwnerDrops';
+import { BusinessAnalyticsPanel } from '../../components/BusinessAnalyticsPanel';
+import { BusinessQrKit } from '../../components/BusinessQrKit';
 
 const containerVariants: Variants = {
   hidden: { opacity: 0 },
@@ -53,9 +56,9 @@ const itemVariants: Variants = {
 };
 
 export default function DashboardPage() {
-  const { user, token, isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading } = useAuth();
   // Remount synchronously on auth ownership changes, before effects run.
-  return <DashboardSession key={JSON.stringify([user?.id, token, isAuthenticated, isLoading])} />;
+  return <DashboardSession key={JSON.stringify([user?.id, isAuthenticated, isLoading])} />;
 }
 
 function DashboardSession() {
@@ -64,12 +67,15 @@ function DashboardSession() {
 
   const [business, setBusiness] = useState<Business | null>(null);
   const [loadingBusiness, setLoadingBusiness] = useState(true);
+  const [businessToken, setBusinessToken] = useState(token);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [businessError, setBusinessError] = useState(false);
   const businessRequest = useRef(0);
   const businessAbort = useRef<AbortController | null>(null);
+  const hoursIdentity = useRef({ id: business?.id, token });
+  hoursIdentity.current = { id: business?.id, token };
 
   // Authentication Guard
   useEffect(() => {
@@ -87,6 +93,7 @@ function DashboardSession() {
     businessAbort.current = controller;
     try {
       setLoadingBusiness(true);
+      setBusinessToken(token);
       setBusinessError(false);
       const data = await fetchMyBusiness(token, controller.signal);
       if (version === businessRequest.current) setBusiness(data);
@@ -116,7 +123,7 @@ function DashboardSession() {
     }, 3000);
   };
 
-  if (isLoading || (loadingBusiness && isAuthenticated)) {
+  if (isLoading || ((loadingBusiness || businessToken !== token) && isAuthenticated)) {
     return (
       <main className="min-h-[calc(100vh-80px)] bg-canvas flex items-center justify-center p-6">
         <div className="text-center space-y-3">
@@ -317,8 +324,17 @@ function DashboardSession() {
               </div>
             </motion.section>
 
-            {token && <BusinessInsights key={JSON.stringify([business.id, token])} business={business} token={token} />}
-            {token && <OwnerDrops business={business} token={token} />}
+            {token && <BusinessAnalyticsPanel key={`analytics-${business.id}`} businessId={business.id} token={token} />}
+            {token && <BusinessInsights key={`insights-${business.id}`} business={business} token={token} showLegacyMetrics={false} />}
+            {token && <OwnerDrops key={`drops-${business.id}`} business={business} token={token} />}
+            {token && <BusinessHoursEditor key={`hours-${business.id}`} business={business} token={token}
+              onConfirmed={(id, savedToken, hours) => {
+                if (hoursIdentity.current.id !== id || hoursIdentity.current.token !== savedToken) return;
+                businessRequest.current++;
+                businessAbort.current?.abort();
+                setBusiness((current) => current?.id === id ? { ...current, opening_hours: hours } : current);
+              }} />}
+            <BusinessQrKit business={business} />
 
             {/* Existing sector and contact information */}
             <motion.section variants={itemVariants} className="grid grid-cols-1 md:grid-cols-2 gap-6">

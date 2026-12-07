@@ -15,6 +15,7 @@ let clickCount: number;
 let failure: { table?: string; operation?: string; rpc?: string; error: Failure } | undefined;
 let storageFailure: 'upload' | 'remove' | undefined;
 let throwRpc = false;
+let bucketState: 'public' | 'private' | 'absent' | 'error' = 'public';
 const calls: Row[] = [];
 const objects = new Set<string>();
 
@@ -101,6 +102,16 @@ const database = {
     return { data: null, error: null }; // Existing view RPC.
   },
   storage: {
+    async listBuckets() {
+      calls.push({ storage: 'list' });
+      return { data: bucketState === 'absent' ? [] : [{ id: 'business-assets', name: 'business-assets', public: bucketState === 'public' }],
+        error: bucketState === 'error' ? { message: 'private-storage-error' } : null };
+    },
+    async createBucket(name: string, options: { public: boolean }) {
+      calls.push({ storage: 'create', name, options });
+      bucketState = 'public';
+      return { data: { name }, error: null };
+    },
     from(bucket: string) {
       assert.equal(bucket, 'business-assets');
       return {
@@ -153,6 +164,7 @@ beforeEach(() => {
   failure = undefined;
   storageFailure = undefined;
   throwRpc = false;
+  bucketState = 'public';
   calls.length = 0;
   objects.clear();
 });
@@ -227,14 +239,14 @@ test('raw click uses server-only RPC, accepts approved and rejects non-approved/
   assert.equal((await request(`/${businessId}/click-whatsapp`, 'POST', undefined, '{"count":100,"created_at":"fake"}')).status, 400);
 });
 
-test('missing migration and ordinary click failures remain explicit errors', async () => {
+test('schema-cache function and ordinary click failures remain explicit errors', async () => {
   for (const code of ['PGRST202', 'XX000']) {
     failure = { rpc: 'record_whatsapp_click', error: { code, message: 'isolated failure' } };
     const response = await request(`/${businessId}/click-whatsapp`, 'POST');
     assert.equal(response.status, 500);
     const payload = await response.json();
     assert.equal(payload.success, false);
-    if (code === 'PGRST202') assert.match(payload.error, /migration 0002/);
+    if (code === 'PGRST202') assert.equal(payload.error, 'Database function unavailable in schema cache');
   }
 });
 
@@ -278,17 +290,55 @@ test('analytics route resolves newest owned business, totals and ordered safe ga
   assert.equal(calls.some((call) => call.rpc === 'increment_business_views'), false);
 });
 
-test('analytics reports empty/zero data honestly, isolates owners and fails on missing schema', async () => {
+test('static analytics route isolates owners and optional history from required gallery', async () => {
   businesses[0].views_count = null;
+  assert.deepEqual((await (await request('/api/v1/businesses/me/analytics', 'GET', owner)).json()).data,
+    { total_whatsapp_clicks: 0, gallery: [] });
+  businesses[0].views_count = 0;
   assert.deepEqual((await (await request('/me/analytics', 'GET', owner)).json()).data,
     { views_count: 0, total_whatsapp_clicks: 0, gallery: [] });
   assert.equal((await (await request('/me/analytics', 'GET', 'stranger')).json()).data, null);
-  for (const table of ['whatsapp_clicks', 'business_gallery']) {
-    failure = { table, error: { code: '42P01', message: 'missing relation' } };
-    const response = await request('/me/analytics', 'GET', owner);
-    assert.equal(response.status, 500);
-    assert.match((await response.json()).error, /migration 0002/);
+  image();
+  failure = { table: 'whatsapp_clicks', error: { code: '42P01', message: 'missing relation' } };
+  const partial = await request('/api/v1/businesses/me/analytics', 'GET', owner);
+  assert.equal(partial.status, 200);
+  const payload = (await partial.json()).data;
+  assert.equal(payload.gallery[0].id, imageId);
+  assert.equal('total_whatsapp_clicks' in payload, false);
+  failure = { table: 'business_gallery', error: { code: '42P01', message: 'missing relation' } };
+  const required = await request('/api/v1/businesses/me/analytics', 'GET', owner);
+  assert.equal(required.status, 500);
+  assert.equal((await required.json()).error, 'Database relation unavailable');
+});
+
+test('gallery readiness creates a missing public bucket before upload and blocks private/error writes', async () => {
+  bucketState = 'absent';
+  assert.equal((await request(`/${businessId}/gallery`, 'POST', owner, form())).status, 201);
+  const operations = calls.filter((call) => call.storage).map((call) => call.storage);
+  assert.deepEqual(operations, ['list', 'create', 'list', 'upload']);
+  const row = images[0];
+  for (const state of ['private', 'error'] as const) {
+    bucketState = state;
+    calls.length = 0;
+    assert.equal((await request(`/${businessId}/gallery`, 'POST', owner, form())).status, 500);
+    assert.equal((await request(`/${businessId}/gallery/${row.id}`, 'DELETE', owner)).status, 500);
+    assert.equal(calls.some((call) => ['upload', 'remove', 'create'].includes(call.storage)), false);
+    assert.equal(calls.some((call) => call.operation === 'update' || call.operation === 'delete'), false);
+    assert.equal(row.deleted_at, null);
+    assert.equal(objects.has(row.storage_path), true);
   }
+});
+
+test('successful deletion validates bucket readiness before tombstone and object removal', async () => {
+  image();
+  calls.length = 0;
+  assert.equal((await request(`/${businessId}/gallery/${imageId}`, 'DELETE', owner)).status, 200);
+  const ready = calls.findIndex((call) => call.storage === 'list');
+  const tombstone = calls.findIndex((call) => call.table === 'business_gallery' && call.operation === 'update');
+  const remove = calls.findIndex((call) => call.storage === 'remove');
+  assert.ok(ready >= 0 && ready < tombstone && tombstone < remove);
+  assert.equal(images.length, 0);
+  assert.equal(objects.size, 0);
 });
 
 test('seed detail returns HTTP 200 and safe data without error diagnostics', async (t) => {
@@ -344,7 +394,7 @@ for (const stage of ['select', 'gallery'] as const) {
         const response = await request('/api/v1/businesses/seed-tostaduria-nebula');
         assert.equal(response.status, 500);
         const expectedMessage = mode === 'returned' && stage === 'gallery'
-          ? 'WhatsApp/gallery migration 0002 is required' : original.message;
+          ? 'Database column unavailable' : original.message;
         assert.deepEqual(await response.json(), { success: false, error: expectedMessage });
         assert.equal(diagnostic.mock.callCount(), 1);
         const args = diagnostic.mock.calls[0].arguments;
@@ -393,6 +443,7 @@ test('valid detail survives a returned view increment failure without inflating 
 
 test('approved detail includes safe ordered gallery and preserves view increment', async () => {
   businesses[0].location = 'private raw geography';
+  businesses[0].opening_hours = null;
   businesses[0].category = { id: otherId, name: 'Food', slug: 'food', private_field: 'hidden' };
   image({ display_order: 4 });
   image({ id: otherId, display_order: 0 });
@@ -400,6 +451,7 @@ test('approved detail includes safe ordered gallery and preserves view increment
   assert.equal(response.status, 200);
   const { data } = await response.json();
   assert.equal(data.views_count, 10);
+  assert.equal(data.opening_hours, null);
   assert.deepEqual(data.gallery.map((row: Row) => row.id), [otherId, imageId]);
   assert.equal(JSON.stringify(data.gallery).includes('storage_path'), false);
   assert.equal(data.total_whatsapp_clicks, undefined);
@@ -407,7 +459,7 @@ test('approved detail includes safe ordered gallery and preserves view increment
   assert.equal(data.location, undefined);
   assert.deepEqual(data.category, { id: otherId, name: 'Food', slug: 'food' });
   const selected = calls.find((call) => call.table === 'businesses');
-  assert.equal(selected?.projection, 'id,name,slug,tagline,story,whatsapp,category_id,logo_image,cover_image,views_count,status,created_at,updated_at,address,instagram_url,latitude,longitude,modality,delivery_zones,category:categories(id,name,slug)');
+  assert.equal(selected?.projection, 'id,name,slug,tagline,story,whatsapp,category_id,logo_image,cover_image,views_count,status,created_at,updated_at,address,instagram_url,latitude,longitude,modality,delivery_zones,opening_hours,category:categories(id,name,slug)');
   assert.deepEqual(selected?.filters, { slug: 'example', status: 'APPROVED' });
   assert.equal(calls.some((call) => call.rpc === 'increment_business_views'), true);
   for (const status of ['PENDING', 'REJECTED']) {

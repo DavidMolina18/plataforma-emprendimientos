@@ -3,6 +3,8 @@ import type { AdminBusiness, BusinessStatus, ModerationDecision } from '../types
 import type { BusinessAnalytics, BusinessGalleryImage } from '../types/business';
 import { z } from 'zod';
 import { dropMetadataShape } from './business-drops';
+import { hoursMetadataShape, openingHoursSchema, type OpeningHours } from './business-hours';
+import { trackTelemetry } from './telemetry';
 
 const RAW_API_URL =
   process.env.INTERNAL_API_URL ||
@@ -16,16 +18,11 @@ export const API_BASE = RAW_API_URL.replace(/\/+$/, '').endsWith('/api/v1')
 
 /** Best effort only: this must never interrupt the anchor's default navigation. */
 export function trackWhatsappClick(businessId: string, send: typeof fetch = fetch): void {
-  try {
-    void send(`${API_BASE}/businesses/${encodeURIComponent(businessId)}/click-whatsapp`, {
-      method: 'POST', keepalive: true, credentials: 'omit',
-    }).catch(() => undefined);
-  } catch {
-    // A synchronous transport failure is not a contact/navigation failure.
-  }
+  trackTelemetry({ businessId, eventType: 'whatsapp_click', source: 'web' }, { fetch: send });
 }
 
 const moderationBusinessSchema = z.object({
+  ...hoursMetadataShape,
   id: z.string(), name: z.string(), slug: z.string(), tagline: z.string(),
   story: z.string(), whatsapp: z.string(), category_id: z.string(),
   logo_image: z.string().nullable(), cover_image: z.string().nullable(),
@@ -118,6 +115,21 @@ export function fetchMyBusiness(token: string, signal?: AbortSignal): Promise<Bu
   return ownerRequest('/businesses/me', token, moderationBusinessSchema.nullable(), { signal });
 }
 
+/** The hours endpoint returns only the persisted field, never a complete business. */
+export async function updateBusinessHours(id: string, openingHours: OpeningHours, token: string, signal?: AbortSignal): Promise<{ opening_hours: OpeningHours }> {
+  const opening_hours = openingHoursSchema.parse(openingHours);
+  try { return await ownerRequest(`/businesses/${encodeURIComponent(id)}/hours`, token,
+    z.object({ opening_hours: openingHoursSchema }), {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ opening_hours }), signal,
+    }); } catch (error) {
+    if (error instanceof OwnerApiError && [404, 409, 413].includes(error.status)) {
+      throw new OwnerApiError(error.status, 'No fue posible guardar el horario de este emprendimiento. Actualiza los datos antes de reintentar.');
+    }
+    throw error;
+  }
+}
+
 const galleryImageSchema = z.object({
   id: z.string().uuid(), image_url: z.string().url(), caption: z.string().max(200).nullable(),
   display_order: z.number().int().min(0).max(4),
@@ -128,8 +140,8 @@ const publicBusinessSchema = moderationBusinessSchema.omit({ owner_id: true }).e
   gallery: z.array(galleryImageSchema).max(5).nullish().transform((gallery) => gallery ?? []),
 });
 const analyticsSchema = z.object({
-  views_count: z.number().finite().nonnegative(),
-  total_whatsapp_clicks: z.number().finite().nonnegative(),
+  views_count: z.number().finite().nonnegative().optional(),
+  total_whatsapp_clicks: z.number().finite().nonnegative().optional(),
   gallery: z.array(galleryImageSchema).max(5),
 });
 

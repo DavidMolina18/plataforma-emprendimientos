@@ -16,6 +16,7 @@ import { dropRows } from '../lib/business-drops';
 import { useDropClock } from '../lib/use-drop-clock';
 import { useFavorites } from '../context/FavoritesContext';
 import { savedBusinesses } from '../lib/saved-businesses';
+import { openBusinesses } from '../lib/business-hours';
 
 const MapExplorer = dynamic(() => import('./MapExplorer'), { ssr: false,
   loading: () => <p role="status" className="p-6 text-mist">Cargando mapa...</p> });
@@ -31,6 +32,7 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
   const [businesses, setBusinesses] = useState<Business[]>(initialBusinesses);
   const [searchQuery, setSearchQuery] = useState('');
   const [dropsOnly, setDropsOnly] = useState(false);
+  const [openOnly, setOpenOnly] = useState(false);
   const favorites = useFavorites();
   const [savedOnly, setSavedOnly] = useState(false);
   const savedIds = savedOnly && favorites.available ? favorites.favoriteIds : null;
@@ -123,8 +125,8 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
 
   // Filter businesses locally by search query
   const filteredBusinesses = useMemo(() => {
-    return savedBusinesses(dropRows(catalogDiscoveryRows(businesses, { categoryId: selectedCategory, search: searchQuery }, nearby), dropsOnly, now), savedIds);
-  }, [businesses, selectedCategory, searchQuery, nearby, dropsOnly, now, savedIds]);
+    return openBusinesses(savedBusinesses(dropRows(catalogDiscoveryRows(businesses, { categoryId: selectedCategory, search: searchQuery }, nearby), dropsOnly, now), savedIds), openOnly, now);
+  }, [businesses, selectedCategory, searchQuery, nearby, dropsOnly, now, savedIds, openOnly]);
 
   const resetNearby = () => {
     nearbySession.current?.reset();
@@ -158,6 +160,10 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
         <button type="button" aria-pressed={dropsOnly} onClick={() => setDropsOnly((value) => !value)}
           className={`rounded-full border border-electricCyan px-4 py-2 focus-visible:outline focus-visible:outline-electricCyan ${dropsOnly ? 'bg-electricCyan text-deepInk' : 'text-electricCyan'}`}>
           Drops activos
+        </button>
+        <button type="button" aria-pressed={openOnly} onClick={() => setOpenOnly((value) => !value)}
+          className={`rounded-full border border-emerald-500/30 px-4 py-2 focus-visible:outline focus-visible:outline-emerald-400 ${openOnly ? 'bg-emerald-500/10 text-emerald-400' : 'text-mist'}`}>
+          Abiertos ahora
         </button>
         <button type="button" disabled={nearby.isLocating || invalidCategory} aria-busy={nearby.isLocating} aria-pressed={Boolean(nearby.userLocation)}
           onClick={() => nearbySession.current?.locate(navigator.geolocation)}
@@ -199,7 +205,7 @@ export function CatalogExplorer({ initialBusinesses, categories }: CatalogExplor
         {invalidCategory ? <p role="status" className="py-8 text-center text-mist">
           La categoría no está disponible. <button type="button" onClick={() => handleSelectCategory(null)}
             className="rounded text-electricCyan underline focus-visible:outline focus-visible:outline-electricCyan">Ver todas las categorías</button>
-        </p> : viewMode === 'map' ? <MapExplorer businesses={businesses} dropsOnly={dropsOnly} nearby={nearby.userLocation ? nearby : null} savedIds={savedIds} onNearbyRetry={() => nearbySession.current?.retry()} categoryId={selectedCategory} search={searchQuery} onGrid={() => setViewMode('grid')} /> : <BusinessGrid
+        </p> : viewMode === 'map' ? <MapExplorer businesses={businesses} dropsOnly={dropsOnly} nearby={nearby.userLocation ? nearby : null} openOnly={openOnly} savedIds={savedIds} onNearbyRetry={() => nearbySession.current?.retry()} categoryId={selectedCategory} search={searchQuery} onGrid={() => setViewMode('grid')} /> : <BusinessGrid
           businesses={filteredBusinesses}
           isLoading={(savedIds !== null && favorites.loading) || (nearby.userLocation ? nearby.loading : isLoadingCategory)}
         />}

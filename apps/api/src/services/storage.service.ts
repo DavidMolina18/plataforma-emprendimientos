@@ -20,9 +20,6 @@ export const BUCKET_NAME = 'business-assets' as const;
 
 export type ImageFolder = 'logos' | 'covers';
 
-/** Whether the bucket's existence was already verified (avoids a listBuckets call per upload). */
-let bucketReady = false;
-
 /** Short-hand for the admin client's Storage API. */
 function getAdminStorage() {
   return getSupabaseDbAdmin().storage;
@@ -30,34 +27,34 @@ function getAdminStorage() {
 
 /**
  * Verify the target bucket exists, creating it (public) when missing.
- * Results are cached in `bucketReady`; storage API failures surface the
- * original message wrapped in an `ApiError.internal` — never swallowed.
+ * Validate public state on every operation; never change an existing bucket's
+ * visibility. The injected boundary keeps tests independent of configured clients.
  */
-async function ensureBucket(): Promise<void> {
-  if (bucketReady) {
-    return;
-  }
-
-  const storage = getAdminStorage();
-
-  const { data: buckets, error: listError } = await storage.listBuckets();
-  if (listError) {
-    throw ApiError.internal(`Failed to prepare storage bucket: ${listError.message}`);
-  }
-
-  const exists = (buckets ?? []).some((bucket) => bucket.name === BUCKET_NAME);
-  if (!exists) {
-    const { error: createError } = await storage.createBucket(BUCKET_NAME, { public: true });
-    if (createError) {
-      // The bucket could have been created by a concurrent request between
-      // the list and the create; a duplicate-name error means it is ready.
-      if (!createError.message.toLowerCase().includes('already exists')) {
-        throw ApiError.internal(`Failed to prepare storage bucket: ${createError.message}`);
-      }
+export async function ensurePublicBusinessBucket(
+  storage: Pick<ReturnType<typeof getAdminStorage>, 'listBuckets' | 'createBucket'>,
+): Promise<void> {
+  let isPublic = false;
+  try {
+    const read = async () => {
+      const result = await storage.listBuckets();
+      if (result.error || !Array.isArray(result.data)) throw new Error('Bucket metadata unavailable');
+      return result.data.find((bucket) => bucket.id === BUCKET_NAME && bucket.name === BUCKET_NAME);
+    };
+    let bucket = await read();
+    if (!bucket) {
+      // A failed creation may have raced another process. Re-read the winner,
+      // never infer public readiness from a duplicate/error message.
+      try { await storage.createBucket(BUCKET_NAME, { public: true }); } catch { /* Revalidate below. */ }
+      bucket = await read();
+      if (!bucket) throw new Error('Bucket creation not confirmed');
     }
+    isPublic = bucket.public === true;
+  } catch {
+    throw ApiError.internal('Unable to prepare storage bucket business-assets; ask an operator to verify storage access');
   }
-
-  bucketReady = true;
+  if (!isPublic) {
+    throw ApiError.internal('Storage bucket business-assets must be public; ask an operator to review its configuration');
+  }
 }
 
 /**
@@ -67,7 +64,7 @@ async function ensureBucket(): Promise<void> {
  * controller already validated content + mimetype consistency. The object
  * path is `<folder>/<uuid><canonical extension>` so simultaneous uploads of
  * the same filename never collide. A bucket that silently vanished between
- * verification and upload triggers exactly one cache-clearing retry.
+ * verification and upload triggers exactly one readiness-checking retry.
  */
 export async function uploadImageToSupabase(
   file: Express.Multer.File,
@@ -81,7 +78,7 @@ export async function uploadImageToSupabase(
   const path = `${folder}/${randomUUID()}${imageKindExtension(kind)}`;
   const contentType = imageKindMimeType(kind);
 
-  await ensureBucket();
+  await ensurePublicBusinessBucket(getAdminStorage());
 
   const { error } = await getAdminStorage()
     .from(BUCKET_NAME)
@@ -90,10 +87,9 @@ export async function uploadImageToSupabase(
   if (error) {
     const message = error.message.toLowerCase();
     if (message.includes('not found') || message.includes('does not exist')) {
-      // Bucket verified moments ago but reported missing: clear the cache
+      // Bucket verified moments ago but reported missing: revalidate
       // (bucket may have been deleted externally) and retry exactly once.
-      bucketReady = false;
-      await ensureBucket();
+      await ensurePublicBusinessBucket(getAdminStorage());
 
       const { error: retryError } = await getAdminStorage()
         .from(BUCKET_NAME)

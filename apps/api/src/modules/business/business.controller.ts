@@ -1,14 +1,17 @@
 import type { Request, Response } from 'express';
 import slugify from 'slugify';
-import type { CreateBusinessInput, UpdateBusinessInput, Database, Tables } from '@plataforma/shared';
+import type { CreateBusinessInput, Database, Tables } from '@plataforma/shared';
 import { getSupabaseDbAdmin } from '../../config/supabase';
 import { assertImageBuffers } from '../../middlewares/upload.middleware';
 import { uploadImageToSupabase, type ImageFolder } from '../../services/storage.service';
 import { ApiError } from '../../utils/api-error';
 import { asyncHandler } from '../../utils/async-handler';
 import { featureError } from './business.gallery';
+import { ownerReadStep } from './business.owner-read';
 import { enrichActiveDrops } from './business.drops';
-import type { MapBusinessesQuery, NearbyBusinessesQuery } from './business.validation';
+import type { MapBusinessesQuery, NearbyBusinessesQuery, UpdateBusinessWithHoursInput as UpdateBusinessInput } from './business.validation';
+import type { HoursDatabase } from './business.hours';
+import { hoursDb } from './business.hours.persistence';
 
 type Business = Tables<'businesses'>;
 type BusinessStatus = Database['public']['Enums']['business_status'];
@@ -29,7 +32,7 @@ function spatialPayload(input: UpdateBusinessInput) {
   };
 }
 
-function editablePayload(input: UpdateBusinessInput): Database['public']['Tables']['businesses']['Update'] {
+function editablePayload(input: UpdateBusinessInput): HoursDatabase['public']['Tables']['businesses']['Update'] {
   return {
     name: input.name,
     tagline: input.tagline,
@@ -40,6 +43,7 @@ function editablePayload(input: UpdateBusinessInput): Database['public']['Tables
     logo_image: input.logoUrl,
     cover_image: input.coverUrl,
     ...spatialPayload(input),
+    ...(input.opening_hours === undefined ? {} : { opening_hours: input.opening_hours }),
     updated_at: new Date().toISOString(),
   };
 }
@@ -180,11 +184,11 @@ async function detailQuery<T extends { error: unknown }>(query: PromiseLike<T>):
  */
 export const getBySlug = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const { slug } = req.params as { slug: string };
-  const supabase = getSupabaseDbAdmin();
+  const supabase = hoursDb();
 
   const { data: business, error } = await detailQuery(supabase
     .from('businesses')
-    .select('id,name,slug,tagline,story,whatsapp,category_id,logo_image,cover_image,views_count,status,created_at,updated_at,address,instagram_url,latitude,longitude,modality,delivery_zones,category:categories(id,name,slug)')
+    .select('id,name,slug,tagline,story,whatsapp,category_id,logo_image,cover_image,views_count,status,created_at,updated_at,address,instagram_url,latitude,longitude,modality,delivery_zones,opening_hours,category:categories(id,name,slug)')
     .eq('slug', slug)
     .eq('status', 'APPROVED')
     .maybeSingle());
@@ -238,16 +242,15 @@ export const getMyBusiness = asyncHandler(async (req: Request, res: Response): P
   const user = req.user;
   if (!user) throw ApiError.unauthorized('Authentication required');
 
-  const supabase = getSupabaseDbAdmin();
-  const { data: business, error } = await supabase
-    .from('businesses')
-    .select('*, category:categories(*)')
-    .eq('owner_id', user.id)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (error) throw ApiError.internal(error.message);
+  const route = '/businesses/me';
+  const supabase = await ownerReadStep(route, 'client-init', getSupabaseDbAdmin);
+  const business = await ownerReadStep(route, 'business', async () => {
+    const result = await supabase.from('businesses')
+      .select('*, category:categories(*)').eq('owner_id', user.id)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle();
+    if (result.error) throw result.error;
+    return result.data;
+  });
 
   res.status(200).json({ success: true, data: business ?? null });
 });
@@ -261,7 +264,7 @@ export const updateMyBusiness = asyncHandler(async (req: Request, res: Response)
   const user = req.user;
   if (!user) throw ApiError.unauthorized('Authentication required');
 
-  const supabase = getSupabaseDbAdmin();
+  const supabase = hoursDb();
   const updatePayload = editablePayload(req.body as UpdateBusinessInput);
 
   const { data: updated, error } = await supabase
@@ -280,7 +283,7 @@ export const updateMyBusiness = asyncHandler(async (req: Request, res: Response)
 export const updateById = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   if (!req.user) throw ApiError.unauthorized('Authentication required');
   const { id } = req.params as { id: string };
-  const { data, error } = await getSupabaseDbAdmin()
+  const { data, error } = await hoursDb()
     .from('businesses')
     .update(editablePayload(req.body as UpdateBusinessInput))
     .eq('id', id)

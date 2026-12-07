@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { API_BASE } from './api';
 import { dropMetadataShape } from './business-drops';
+import { hoursMetadataShape } from './business-hours';
 
 export const mapBusinessSchema = z.preprocess((input) => {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
@@ -11,6 +12,7 @@ export const mapBusinessSchema = z.preprocess((input) => {
     cover_image: 'cover_image' in input ? input.cover_image : 'cover_url' in input ? input.cover_url : undefined,
   };
 }, z.object({
+  ...hoursMetadataShape,
   ...dropMetadataShape,
   distance_meters: z.number().finite().nonnegative().nullable().optional(),
   id: z.string(), name: z.string(), slug: z.string(), tagline: z.string().nullable(),

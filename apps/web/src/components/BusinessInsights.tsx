@@ -1,15 +1,15 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { Business, BusinessAnalytics } from '../types/business';
-import { deleteGalleryImage, fetchBusinessAnalytics, fetchMyBusiness, OwnerApiError, uploadGalleryImage } from '../lib/api';
-import { clickViewRatio, OwnerGallerySession } from './owner-gallery';
+import type { Business, BusinessAnalytics, BusinessGalleryImage } from '../types/business';
+import { clickViewRatio, createOwnerGallerySession, type OwnerGallerySession, type OwnerGalleryState } from './owner-gallery';
 import { GalleryImage } from './ProductGallery';
 import { galleryDescription } from './product-gallery';
+import { useOwnerSession } from './owner-session';
 
 export function AnalyticsMetrics({ data, fallbackViews }: { data: BusinessAnalytics | null; fallbackViews: number | null }) {
   const metrics = [
-    ['Vistas del perfil', data?.views_count ?? fallbackViews ?? '—', 'Vistas totales, no visitantes únicos.'],
+    ['Vistas del perfil', data ? data.views_count ?? '—' : fallbackViews ?? '—', 'Vistas totales, no visitantes únicos.'],
     ['Clics en WhatsApp', data?.total_whatsapp_clicks ?? '—', 'Eventos totales, no personas únicas.'],
     ['Conversión indicativa (clics/vistas)', clickViewRatio(data), data?.views_count === 0
       ? 'Sin vistas no se puede calcular esta proporción.' : 'Clics divididos por vistas; puede superar el 100 %.'],
@@ -23,26 +23,57 @@ export function AnalyticsMetrics({ data, fallbackViews }: { data: BusinessAnalyt
   </div>;
 }
 
-export function BusinessInsights({ business, token }: { business: Business; token: string }) {
-  const [session] = useState(() => new OwnerGallerySession({
-    read: async (signal) => {
-      const owned = await fetchMyBusiness(token, signal);
-      if (owned?.id !== business.id) throw new OwnerApiError(409, 'El emprendimiento activo cambió. Recarga el panel.');
-      return fetchBusinessAnalytics(token, signal);
-    },
-    upload: (file, caption, signal) => uploadGalleryImage(business.id, file, caption, token, signal),
-    remove: (id, signal) => deleteGalleryImage(business.id, id, token, signal),
-    stillOwnsBusiness: async (signal) => (await fetchMyBusiness(token, signal))?.id === business.id,
-  }));
+export function GalleryUploadFields({ state, file, caption, input, onFileChange, onCaptionChange }: {
+  state: OwnerGalleryState; file: File | null; caption: string; input?: React.Ref<HTMLInputElement>;
+  onFileChange(file: File | null): void; onCaptionChange(caption: string): void;
+}) {
+  const disabled = state.busy || state.loading || state.needsRefresh || !state.data || state.data.gallery.length >= 5;
+  return <fieldset disabled={disabled} className="space-y-4 disabled:opacity-50">
+    <label className="block text-sm text-mist">Imagen del producto
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" required
+        onChange={(event) => onFileChange(event.currentTarget.files?.[0] ?? null)} className="mt-2 block w-full text-sm" />
+    </label>
+    <label className="block text-sm text-mist">Descripción opcional (máximo 200 caracteres)
+      <input type="text" value={caption} maxLength={200} onChange={(event) => onCaptionChange(event.target.value)}
+        className="mt-2 block w-full rounded-xl border border-slateVeil bg-abyss p-3 text-luminous" />
+    </label>
+    <button type="submit" disabled={!file} className="rounded-xl bg-electricCyan px-5 py-3 font-semibold text-deepInk disabled:opacity-40">{state.busy ? 'Procesando...' : 'Subir imagen'}</button>
+  </fieldset>;
+}
+
+export function HistoricalMetricsWarning({ data }: { data: BusinessAnalytics | null }) {
+  return data && (data.views_count === undefined || data.total_whatsapp_clicks === undefined)
+    ? <p role="status" className="text-sm text-amber-300">Algunas métricas históricas no están disponibles.</p>
+    : null;
+}
+
+export function GalleryDeleteButton({ image, description, retry, disabled, onRemove }: {
+  image: BusinessGalleryImage; description: string; retry: boolean; disabled: boolean;
+  onRemove(image: BusinessGalleryImage): Promise<boolean>;
+}) {
+  return <button type="button" disabled={disabled} onClick={() => void onRemove(image)}
+    aria-label={`${retry ? 'Reintentar eliminación de' : 'Eliminar'} ${description}`}
+    className="rounded-lg border border-slateVeil px-3 py-2 text-xs text-red-300 disabled:opacity-40">{retry ? 'Reintentar eliminación' : 'Eliminar'}</button>;
+}
+
+export function BusinessInsights({ business, token, showLegacyMetrics = true }: { business: Business; token: string; showLegacyMetrics?: boolean }) {
+  const session = useOwnerSession(business.id, token, () => createOwnerGallerySession(business.id, token));
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const [file, setFile] = useState<File | null>(null);
   const [caption, setCaption] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  const alive = useRef(false);
+  const [draftSession, setDraftSession] = useState(session);
+  if (draftSession !== session) {
+    setDraftSession(session);
+    setFile(null);
+    setCaption('');
+  }
+  const alive = useRef<OwnerGallerySession | null>(null);
   useEffect(() => {
-    alive.current = true;
+    alive.current = session;
+    if (input.current) input.current.value = '';
     void session.start();
-    return () => { alive.current = false; session.dispose(); };
+    return () => { alive.current = null; session.dispose(); };
   }, [session]);
   const count = state.data?.gallery.length ?? 0;
   const unavailable = state.busy || state.loading || state.needsRefresh || !state.data;
@@ -50,7 +81,8 @@ export function BusinessInsights({ business, token }: { business: Business; toke
   const images = [...(state.data?.gallery ?? []), ...retries];
 
   return <section className="space-y-6" aria-label="Métricas y galería de tu emprendimiento" aria-busy={state.loading || state.busy}>
-    <AnalyticsMetrics data={state.data} fallbackViews={business.views_count} />
+    {showLegacyMetrics && <AnalyticsMetrics data={state.data} fallbackViews={business.views_count} />}
+    <HistoricalMetricsWarning data={state.data} />
     <p className="text-xs text-mist">Los clics son eventos de intención de contacto, no conversaciones ni ventas verificadas.</p>
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" onClick={() => void session.refresh()} disabled={state.busy || state.loading}
@@ -72,28 +104,18 @@ export function BusinessInsights({ business, token }: { business: Business; toke
             <GalleryImage image={image} description={galleryDescription(image, business.name, index)} className="aspect-square w-full rounded-lg object-cover" />
             <p className="break-words text-xs text-mist">{galleryDescription(image, business.name, index)}</p>
             {retry && <p className="text-xs text-amber-300">Eliminación pendiente de confirmar.</p>}
-            <button type="button" disabled={unavailable} onClick={() => void session.remove(image)}
-              aria-label={`${retry ? 'Reintentar eliminación de' : 'Eliminar'} ${galleryDescription(image, business.name, index)}`}
-              className="rounded-lg border border-slateVeil px-3 py-2 text-xs text-red-300 disabled:opacity-40">{retry ? 'Reintentar eliminación' : 'Eliminar'}</button>
+            <GalleryDeleteButton image={image} description={galleryDescription(image, business.name, index)}
+              retry={retry} disabled={unavailable} onRemove={(entry) => session.remove(entry)} />
           </div>;
         })}
       </div>
       <form className="space-y-4" onSubmit={async (event) => {
         event.preventDefault();
         const saved = await session.upload(file, caption);
-        if (saved && alive.current) { setFile(null); setCaption(''); if (input.current) input.current.value = ''; }
+        if (saved && alive.current === session) { setFile(null); setCaption(''); if (input.current) input.current.value = ''; }
       }}>
-        <fieldset disabled={unavailable || count >= 5} className="space-y-4 disabled:opacity-50">
-          <label className="block text-sm text-mist">Imagen del producto
-            <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" required
-              onChange={(event) => setFile(event.currentTarget.files?.[0] ?? null)} className="mt-2 block w-full text-sm" />
-          </label>
-          <label className="block text-sm text-mist">Descripción opcional (máximo 200 caracteres)
-            <input type="text" value={caption} maxLength={200} onChange={(event) => setCaption(event.target.value)}
-              className="mt-2 block w-full rounded-xl border border-slateVeil bg-abyss p-3 text-luminous" />
-          </label>
-          <button type="submit" disabled={!file} className="rounded-xl bg-electricCyan px-5 py-3 font-semibold text-deepInk disabled:opacity-40">{state.busy ? 'Procesando...' : 'Subir imagen'}</button>
-        </fieldset>
+        <GalleryUploadFields state={state} file={file} caption={caption} input={input}
+          onFileChange={setFile} onCaptionChange={setCaption} />
       </form>
       {count >= 5 && <p className="text-sm text-amber-300">Has alcanzado el límite de cinco imágenes.</p>}
     </div>

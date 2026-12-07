@@ -64,7 +64,7 @@ export function watchDropClock(
     publish(current);
     const future = rows.map((row) => dropExpiry(row.active_drop?.expires_at ?? row.active_drop_expires_at))
       .filter((value): value is number => value !== null && value > current);
-    timer = host.setTimeout(tick, Math.min(60000, ...future.map((value) => value - current)));
+    timer = host.setTimeout(tick, Math.min(60000 - (current % 60000), ...future.map((value) => value - current)));
   };
   host.addEventListener('focus', tick);
   host.addEventListener('pageshow', tick);

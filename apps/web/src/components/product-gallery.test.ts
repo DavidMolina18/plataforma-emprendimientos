@@ -15,14 +15,16 @@ const images = [
   { id: 'a', image_url: 'https://example.test/a.png', caption: '', display_order: 2 },
 ];
 
-test('tracking dispatches one bodyless public keepalive request and returns before delivery', async () => {
+test('compatibility helper dispatches new telemetry once and returns before delivery', async () => {
   let resolve!: (value: Response) => void;
   const pending = new Promise<Response>((done) => { resolve = done; });
   const calls: unknown[][] = [];
   const result = trackWhatsappClick('business/id', ((...args: unknown[]) => { calls.push(args); return pending; }) as typeof fetch);
   assert.equal(result, undefined);
-  assert.deepEqual(calls, [[`${API_BASE}/businesses/business%2Fid/click-whatsapp`, {
+  assert.deepEqual(calls, [[`${API_BASE}/telemetry`, {
     method: 'POST', keepalive: true, credentials: 'omit',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ businessId: 'business/id', eventType: 'whatsapp_click', source: 'web', metadata: {} }),
   }]]);
   resolve(new Response(null, { status: 500 }));
   await pending;
@@ -40,7 +42,7 @@ test('WhatsApp anchor retains safe original destination and all three profile ac
   assert.match(html, /target="_blank"/);
   assert.match(html, /rel="noopener noreferrer"/);
   const button = readFileSync(join(process.cwd(), '../web/src/components/WhatsAppButton.tsx'), 'utf8');
-  assert.equal((button.match(/trackWhatsappClick\(businessId\)/g) ?? []).length, 1);
+  assert.equal((button.match(/eventType: 'whatsapp_click'/g) ?? []).length, 1);
   assert.doesNotMatch(button, /preventDefault|onPointer|onKeyDown|await track/);
   const page = readFileSync(join(process.cwd(), '../web/src/app/emprendimientos/[slug]/page.tsx'), 'utf8');
   assert.equal((page.match(/<WhatsAppButton\b[^>]*\bbusinessId=\{business.id\}/g) ?? []).length, 3);

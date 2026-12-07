@@ -6,12 +6,32 @@ Apply `0002_whatsapp_gallery.sql` **before deploying the new API or frontend**. 
 
 1. Obtain explicit approval for the destination, migration/Storage operations, and credential/session. Do not discover or reuse ambient authenticated sessions. Use the deployment's existing secret-management mechanism; never expose the service-role credential to the browser.
 2. Back up the destination and record the currently deployed API/web versions. Verify existing `public.businesses` and its UUID keys/status/owner columns, Supabase roles (`anon`, `authenticated`, `service_role`), UUID generation, and the existing application schema. Apply/verify `0001_atomic_increment_views.sql` first. This feature does not alter that existing view function or its privileges.
-3. Verify the existing **public** `business-assets` Storage bucket. Gallery uploads do not create or reconfigure it. The API's authorized service client must be able to upload/remove objects and derive public URLs. Check existing Storage policies do not let browser roles write/delete gallery objects or alter another owner's files. No bucket-wide policy changes are included in 0002.
+3. Inspect `business-assets` Storage configuration. The EOF appendix in 0002 creates a missing **public** bucket, accepts an existing matching public bucket, and fails explicitly for an existing private bucket or mismatched name; it never changes existing visibility. The API also checks public readiness for gallery/logo/cover operations and can create a missing public bucket. Its server-only service client must be able to upload/remove objects and derive public URLs. Check effective existing Storage policies do not let browser roles write/delete gallery objects or alter another owner's files; 0002 does not alter those policies.
 4. Treat images as public assets, never confidential content. APPROVED-only API projections do not revoke previously known public object URLs. Prepare retention/volume monitoring for raw click events and a separately authorized orphan/tombstone recovery procedure.
+
+### Diagnose disabled owner uploads
+
+The gallery first loads `/api/v1/businesses/me`, then `/api/v1/businesses/me/analytics`.
+A failed authoritative read intentionally disables file/caption/upload controls until a successful refresh;
+do not bypass this capacity/ownership gate. Required ownership/gallery failures remain errors;
+optional historical views/click failures omit only the unavailable metric and preserve the real gallery.
+Analytics server logs use `[GET /me/analytics] Error:`; `/me` retains `[business-owner-read] failed`,
+with static route/stage and sanitized `code`, `message`, `details`, `hint`. Unknown text is redacted;
+do not add raw errors, stacks, requests, credentials, row data or filenames to these diagnostics.
+Local schema/type agreement does not establish the deployed failure cause.
+
+Gallery writes require **public `business-assets`** readiness. The API checks the bucket and can
+create it public when absent; existing private buckets fail without conversion.
+In the separately authorized Supabase project, inspect Storage -> `business-assets` and its public
+reading configuration. Verify service-side upload/remove and public reading of a non-sensitive test
+asset under `gallery/<business UUID>/<image UUID>.<jpg|png|webp>`. Do not add broad public write/delete
+policies. The migration's EOF appendix provisions only a missing public bucket. Neither loading GET accesses
+Storage, so a missing/private bucket cannot by itself explain a failed gallery loading GET.
+No bucket, policy or deployment state was changed by the local diagnostic correction.
 
 ## Deployment order
 
-1. Through the explicitly authorized migration mechanism, apply `0002_whatsapp_gallery.sql` after the prerequisites above. The file wraps its new tables/functions/grants in one transaction. It is not an idempotent script; inspect migration state rather than blindly rerunning it. This repository has no migration runner.
+1. Through the explicitly authorized migration mechanism, apply `0002_whatsapp_gallery.sql` after the prerequisites above. Its original tables/functions/grants use one transaction; the EOF Storage appendix uses a second transaction after the original commit. If the appendix fails, metadata may already be committed: inspect state rather than replaying the whole file. The appendix accepts an already matching public bucket, but the complete migration is not idempotent. This repository has no migration runner.
 2. Verify the new tables, constraints, RLS, effective grants and function owners using that authorized session. The trusted migration role must own/execute the SECURITY DEFINER functions as intended. Request/confirm a PostgREST **schema-cache reload** through the platform's approved mechanism, and confirm all three RPC signatures are discoverable. Do not mistake a configuration-only reload for confirmed schema discovery.
 3. Deploy the matching API, then the frontend/shared build. Confirm browser API routing/CORS through the real deployment path. No new environment variable or dependency is required. The existing service-role DB client stays server-side; bearer sessions supply owner identity.
 4. Run the authorized smoke checks below. Record destination, release/migration identity, session used, exact scenarios/results, and unresolved failures without logging secrets. Do not enable the feature as production-certified based only on mocked tests.
@@ -24,10 +44,23 @@ Apply `0002_whatsapp_gallery.sql` **before deploying the new API or frontend**. 
 | Gallery capacity | `display_order` is NOT NULL and constrained to 0–4; `UNIQUE (business_id, display_order)` bounds all insertion/update paths to five rows. `add_business_gallery(uuid,uuid,uuid,text,text,text)` serializes allocation with a business lock, rechecks session-derived ownership, and chooses the first free slot. Tombstones retain slots until cleanup completes. |
 | Private access | RLS is enabled with no direct client policies. PUBLIC/anon/authenticated table privileges and new-function execution are revoked. Service_role can SELECT events and SELECT/UPDATE/DELETE gallery; new inserts go through the functions. All three new functions have empty search_path and schema-qualified tables, with service_role-only execution. Verify effective grants, not just declared intent. |
 | Public projection | `public_business_gallery(uuid)` rechecks/locks APPROVED status, excludes tombstones, and returns only `{ id, image_url, caption, display_order }` ordered by slot then ID. Storage deletion metadata and owner click totals are not public API fields. |
-| Owner API | Authenticated `GET /api/v1/businesses/me/analytics` resolves the newest owned business like `/me`, returns views/raw clicks/gallery or null, and uses private/no-store. Gallery POST/DELETE require actual ownership, not an ADMIN override. Authentication and business ownership precede multipart buffering. |
+| Owner API | Authenticated `GET /api/v1/businesses/me/analytics` resolves the newest owned business like `/me`, requires an authoritative gallery, independently omits unavailable historical views/click counts, returns null when no owned business exists, and uses private/no-store. Gallery POST/DELETE require actual ownership, not an ADMIN override. Authentication and business ownership precede multipart buffering. |
 | Storage path | Generated only by the API: `gallery/<business UUID>/<image UUID>.<jpg|png|webp>`, with no upsert. SQL binds the path to both IDs. Deletion checks a strict scoped stored path, never a URL or client-selected path. |
 
 Owner uploads use `POST /api/v1/businesses/:id/gallery`: multipart one `image`, optional trimmed `caption` of at most 200 characters, JPEG/PNG/WebP with matching signature/MIME, at most 5 MiB. Unknown fields, multiple files and client ordering/path input are rejected. Success is 201, capacity conflict 409, oversized file 413. DELETE `/:id/gallery/:imageId` succeeds with 200; absent/scoped-out resources return 404. No reorder/caption-edit API exists.
+
+### Storage read/write authorization
+
+Public asset URLs use the bucket's public flag; no extra browser SELECT/list policy is needed.
+Writes use the backend service role, which bypasses RLS, after API authentication/ownership checks;
+redundant service-role policies would not add ownership enforcement. No browser write/delete policies
+or modifications to existing Storage policies are included. Existing policies still require a separate
+authorized effective-access review. A known public URL is not restricted by metadata approval status.
+
+Official Supabase references, consulted through Context7:
+[SQL bucket creation](https://supabase.com/docs/guides/storage/buckets/creating-buckets),
+[access control](https://supabase.com/docs/guides/storage/security/access-control), and
+[service-key RLS bypass](https://supabase.com/docs/guides/storage/uploads/faq).
 
 Public click POST `/:id/click-whatsapp` accepts no body or an empty JSON object and returns 202 for approved businesses, 404 for non-approved/unknown, 400 for invalid input. The browser sends a nonblocking bodyless keepalive request with credentials omitted; tracking errors must never block the original WhatsApp anchor navigation.
 

@@ -17,8 +17,9 @@ export type BusinessGalleryImage = Pick<
 >;
 
 export interface BusinessAnalytics {
-  views_count: number;
+  /** Omitted when historical metrics are unavailable; never an invented zero. */
+  views_count?: number;
   /** Raw CTA events, not unique visitors or conversations. */
-  total_whatsapp_clicks: number;
+  total_whatsapp_clicks?: number;
   gallery: BusinessGalleryImage[];
 }
